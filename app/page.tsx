@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   LayoutDashboard,
@@ -27,15 +27,34 @@ import {
   ShieldCheck,
   Cpu,
   Radio,
-  TrendingUp,
-  Plus
+  Plus,
+  Link2,
+  CheckCircle2,
+  AlertCircle
 } from "lucide-react";
 
 export default function Dashboard() {
-
   const [active, setActive] = useState("Overview");
   const [autopilot, setAutopilot] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [youtubeStatus, setYoutubeStatus] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("youtube");
+
+    if (status === "connected") {
+      setYoutubeStatus("connected");
+    } else if (status) {
+      setYoutubeStatus("error:" + status);
+    }
+  }, []);
+
+  const connectYouTube = () => {
+    setConnecting(true);
+    window.location.href = "/api/youtube/connect";
+  };
 
   const navigation = [
     { name: "Overview", icon: LayoutDashboard },
@@ -65,17 +84,18 @@ export default function Dashboard() {
   ];
 
   return (
-
     <main className="min-h-screen bg-[#05070d] text-white">
 
       {/* SIDEBAR */}
 
-      <aside className={`fixed z-50 top-0 left-0 h-screen w-[270px] bg-[#090e19] border-r border-white/[0.06] p-6 transition-transform duration-300 ${
-        mobileMenu ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-      }`}>
-
+      <aside
+        className={`fixed z-50 top-0 left-0 h-screen w-[270px] bg-[#090e19] border-r border-white/[0.06] p-6 transition-transform duration-300 ${
+          mobileMenu
+            ? "translate-x-0"
+            : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
         <div className="flex items-center justify-between mb-12">
-
           <div>
             <h1 className="text-xl font-black tracking-[3px]">
               LIGHT <span className="text-blue-400">X</span> TECH
@@ -92,7 +112,6 @@ export default function Dashboard() {
           >
             <X />
           </button>
-
         </div>
 
         <p className="text-[10px] text-gray-600 tracking-[3px] mb-5">
@@ -100,13 +119,10 @@ export default function Dashboard() {
         </p>
 
         <div className="space-y-2">
-
           {navigation.map((item) => {
-
             const Icon = item.icon;
 
             return (
-
               <button
                 key={item.name}
                 onClick={() => {
@@ -119,7 +135,6 @@ export default function Dashboard() {
                     : "text-gray-500 hover:text-white hover:bg-white/[0.04]"
                 }`}
               >
-
                 <Icon size={19} />
 
                 {item.name}
@@ -127,19 +142,13 @@ export default function Dashboard() {
                 {active === item.name && (
                   <span className="ml-auto w-1.5 h-1.5 bg-blue-400 rounded-full" />
                 )}
-
               </button>
-
             );
-
           })}
-
         </div>
 
         <div className="absolute bottom-6 left-6 right-6">
-
           <div className="p-4 rounded-xl bg-blue-500/[0.06] border border-blue-500/20">
-
             <div className="flex items-center gap-2 mb-3">
               <ShieldCheck size={17} className="text-blue-400" />
               <span className="text-xs font-bold">SYSTEM STATUS</span>
@@ -152,18 +161,15 @@ export default function Dashboard() {
             <div className="flex items-center gap-2 mt-3">
               <span className="w-2 h-2 rounded-full bg-yellow-400" />
               <span className="text-xs text-yellow-400">
-                Backend disconnected
+                Backend integration in progress
               </span>
             </div>
-
           </div>
 
           <p className="text-center text-[9px] text-gray-700 mt-5">
             LIGHT X TECH © 2026
           </p>
-
         </div>
-
       </aside>
 
       {/* MOBILE OVERLAY */}
@@ -182,9 +188,7 @@ export default function Dashboard() {
         {/* HEADER */}
 
         <header className="flex items-center justify-between mb-10">
-
           <div className="flex items-center gap-4">
-
             <button
               onClick={() => setMobileMenu(true)}
               className="lg:hidden p-2 rounded-lg bg-white/5"
@@ -201,17 +205,14 @@ export default function Dashboard() {
                 {active}
               </h2>
             </div>
-
           </div>
 
           <div className="flex items-center gap-3">
-
             <button className="p-3 bg-white/[0.04] rounded-xl border border-white/[0.06]">
               <Bell size={18} />
             </button>
 
             <div className="hidden sm:flex items-center gap-3 p-2 rounded-xl bg-white/[0.04]">
-
               <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center font-bold">
                 LX
               </div>
@@ -220,28 +221,94 @@ export default function Dashboard() {
                 <p className="text-xs font-bold">LIGHT X TECH</p>
                 <p className="text-[9px] text-gray-500">Channel Owner</p>
               </div>
-
             </div>
-
           </div>
-
         </header>
 
         {/* WELCOME */}
 
         <div className="mb-8">
-
           <p className="text-blue-400 text-xs tracking-[3px] mb-3">
             INTELLIGENT CONTENT AUTOMATION
           </p>
 
           <h1 className="text-2xl md:text-4xl font-black">
-            Welcome to <span className="text-blue-400">Autopilot AI.</span>
+            Welcome to{" "}
+            <span className="text-blue-400">Autopilot AI.</span>
           </h1>
 
           <p className="text-sm text-gray-500 mt-3">
             Manage your entire YouTube channel with AI.
           </p>
+        </div>
+
+        {/* YOUTUBE CONNECTION */}
+
+        <div className="rounded-2xl border border-white/[0.07] bg-[#0b101b] p-5 md:p-6 mb-8">
+
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-red-500/10 flex items-center justify-center">
+                <Youtube size={27} className="text-red-500" />
+              </div>
+
+              <div>
+                <h3 className="font-bold">
+                  YouTube Channel Connection
+                </h3>
+
+                <p className="text-xs text-gray-500 mt-1">
+                  Connect your Google account to access channel information.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={connectYouTube}
+              disabled={connecting}
+              className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-white text-xs font-bold transition"
+            >
+              <Link2 size={16} />
+
+              {connecting
+                ? "CONNECTING..."
+                : "CONNECT YOUTUBE CHANNEL"}
+            </button>
+
+          </div>
+
+          {youtubeStatus === "connected" && (
+            <div className="mt-5 p-4 rounded-xl bg-green-500/10 border border-green-500/20 flex items-center gap-3">
+              <CheckCircle2 className="text-green-400" size={20} />
+
+              <div>
+                <p className="text-sm font-bold text-green-400">
+                  YouTube Connected
+                </p>
+
+                <p className="text-xs text-gray-400 mt-1">
+                  Google authorization completed. Channel details will be displayed after database integration.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {youtubeStatus.startsWith("error:") && (
+            <div className="mt-5 p-4 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center gap-3">
+              <AlertCircle className="text-red-400" size={20} />
+
+              <div>
+                <p className="text-sm font-bold text-red-400">
+                  YouTube Connection Failed
+                </p>
+
+                <p className="text-xs text-gray-400 mt-1">
+                  {youtubeStatus.replace("error:", "")}
+                </p>
+              </div>
+            </div>
+          )}
 
         </div>
 
@@ -254,9 +321,9 @@ export default function Dashboard() {
           <div className="relative flex flex-col md:flex-row justify-between gap-8">
 
             <div>
-
               <div className="flex items-center gap-2 text-blue-400 mb-5">
                 <Zap size={19} />
+
                 <span className="text-[10px] tracking-[4px] font-bold">
                   AI AUTOPILOT ENGINE
                 </span>
@@ -283,64 +350,51 @@ export default function Dashboard() {
                       : "bg-blue-500 hover:bg-blue-400"
                   }`}
                 >
+                  {autopilot ? (
+                    <Pause size={17} />
+                  ) : (
+                    <Play size={17} />
+                  )}
 
-                  {autopilot ? <Pause size={17} /> : <Play size={17} />}
-
-                  {autopilot ? "STOP AUTOPILOT" : "ENABLE AUTOPILOT"}
-
+                  {autopilot
+                    ? "STOP AUTOPILOT"
+                    : "ENABLE AUTOPILOT"}
                 </button>
 
-                <span className={`text-xs ${
-                  autopilot ? "text-yellow-400" : "text-gray-500"
-                }`}>
-                  {autopilot ? "Local demo toggle only" : "Backend not connected"}
+                <span className="text-xs text-gray-500">
+                  Backend integration pending
                 </span>
-
               </div>
-
             </div>
 
             <div className="flex justify-center items-center">
-
               <div className="relative w-36 h-36 rounded-full border border-blue-400/30 flex items-center justify-center animate-pulse">
-
                 <div className="absolute inset-4 rounded-full border border-purple-400/40" />
-
                 <div className="absolute inset-8 rounded-full bg-blue-500/10 blur-xl" />
-
                 <Bot size={55} className="text-blue-400 relative" />
-
               </div>
-
             </div>
 
           </div>
-
         </div>
 
         {/* STATS */}
 
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
-
           {stats.map((stat) => {
-
             const Icon = stat.icon;
 
             return (
-
               <div
                 key={stat.title}
                 className="bg-[#0b101b] border border-white/[0.06] rounded-2xl p-5 hover:border-blue-500/30 transition"
               >
-
                 <div className="flex justify-between items-center">
-
                   <div className="p-3 bg-blue-500/10 rounded-xl text-blue-400">
                     <Icon size={20} />
                   </div>
 
                   <ArrowUpRight size={16} className="text-gray-600" />
-
                 </div>
 
                 <h3 className="text-2xl md:text-3xl font-black mt-5">
@@ -350,13 +404,9 @@ export default function Dashboard() {
                 <p className="text-xs text-gray-400 mt-2">
                   {stat.title}
                 </p>
-
               </div>
-
             );
-
           })}
-
         </div>
 
         {/* CONTENT GRID */}
@@ -366,31 +416,31 @@ export default function Dashboard() {
           <div className="xl:col-span-2 bg-[#0b101b] border border-white/[0.06] rounded-2xl p-6">
 
             <div className="flex items-center justify-between mb-7">
-
               <div>
-                <h3 className="font-bold text-lg">Content Pipeline</h3>
+                <h3 className="font-bold text-lg">
+                  Content Pipeline
+                </h3>
+
                 <p className="text-xs text-gray-500 mt-2">
                   AI video production workflow
                 </p>
               </div>
 
               <Sparkles className="text-blue-400" />
-
             </div>
 
             {pipeline.map((item, index) => (
-
               <div
                 key={item}
                 className="flex items-center gap-4 py-4 border-b border-white/[0.05] last:border-0"
               >
-
                 <div className="w-9 h-9 rounded-xl bg-white/[0.04] flex items-center justify-center text-gray-500 text-xs">
                   0{index + 1}
                 </div>
 
                 <div className="flex-1">
                   <p className="text-sm font-medium">{item}</p>
+
                   <p className="text-[10px] text-gray-600 mt-1">
                     Waiting for backend integration
                   </p>
@@ -399,11 +449,8 @@ export default function Dashboard() {
                 <span className="text-[9px] text-gray-600">
                   PENDING
                 </span>
-
               </div>
-
             ))}
-
           </div>
 
           {/* SYSTEM MONITOR */}
@@ -422,16 +469,13 @@ export default function Dashboard() {
               { name: "Analytics", icon: Activity },
               { name: "Live Research", icon: Radio }
             ].map((item) => {
-
               const Icon = item.icon;
 
               return (
-
                 <div
                   key={item.name}
                   className="flex items-center justify-between py-4 border-b border-white/[0.05]"
                 >
-
                   <div className="flex items-center gap-3">
                     <Icon size={17} className="text-gray-500" />
                     <span className="text-xs">{item.name}</span>
@@ -440,28 +484,24 @@ export default function Dashboard() {
                   <span className="text-[9px] text-yellow-400">
                     OFFLINE
                   </span>
-
                 </div>
-
               );
-
             })}
 
             <div className="mt-7 p-4 rounded-xl bg-purple-500/[0.06] border border-purple-500/20">
-
               <div className="flex items-center gap-2 text-purple-400 mb-3">
                 <Sparkles size={17} />
-                <span className="text-xs font-bold">AI ASSISTANT</span>
+                <span className="text-xs font-bold">
+                  AI ASSISTANT
+                </span>
               </div>
 
               <p className="text-xs text-gray-500 leading-6">
                 Your intelligent YouTube manager is ready for backend integration.
               </p>
-
             </div>
 
           </div>
-
         </div>
 
         {/* FOOTER */}
@@ -471,9 +511,6 @@ export default function Dashboard() {
         </footer>
 
       </section>
-
     </main>
-
   );
-
 }
