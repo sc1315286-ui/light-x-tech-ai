@@ -2,15 +2,28 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/_next/") ||
+    pathname === "/favicon.ico"
+  ) {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({
     request,
   });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
 
-  if (!supabaseUrl || !supabaseKey) {
-    return response;
+  if (!supabaseUrl || !supabaseKey || !ownerEmail) {
+    return NextResponse.redirect(
+      new URL("/login?error=config", request.url)
+    );
   }
 
   const supabase = createServerClient(
@@ -39,7 +52,26 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const isOwner =
+    user?.email?.trim().toLowerCase() === ownerEmail;
+
+  if (pathname === "/login") {
+    if (isOwner) {
+      return NextResponse.redirect(new URL("/", request.url));
+    }
+
+    return response;
+  }
+
+  if (!isOwner) {
+    return NextResponse.redirect(
+      new URL("/login", request.url)
+    );
+  }
 
   return response;
 }
