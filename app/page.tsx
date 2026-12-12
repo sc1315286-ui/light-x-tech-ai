@@ -27,27 +27,97 @@ import {
   ShieldCheck,
   Cpu,
   Radio,
-  Plus,
   Link2,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  RefreshCw
 } from "lucide-react";
+
+type ChannelData = {
+  id: string;
+  title: string;
+  description?: string;
+  customUrl?: string;
+  thumbnail?: string;
+  country?: string;
+  publishedAt?: string;
+  statistics?: {
+    subscribers?: string;
+    hiddenSubscribers?: boolean;
+    totalViews?: string;
+    totalVideos?: string;
+  };
+};
 
 export default function Dashboard() {
   const [active, setActive] = useState("Overview");
   const [autopilot, setAutopilot] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [connecting, setConnecting] = useState(false);
+
+  const [channel, setChannel] = useState<ChannelData | null>(null);
+  const [loadingChannel, setLoadingChannel] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [youtubeError, setYoutubeError] = useState("");
+
   const [youtubeStatus, setYoutubeStatus] = useState("");
+
+  const fetchChannel = async (manual = false) => {
+    if (manual) {
+      setRefreshing(true);
+    } else {
+      setLoadingChannel(true);
+    }
+
+    setYoutubeError("");
+
+    try {
+      const response = await fetch("/api/youtube/channel", {
+        method: "GET",
+        cache: "no-store"
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success || !data.channel) {
+        throw new Error(
+          data.error || data.message || "Unable to load YouTube channel."
+        );
+      }
+
+      setChannel(data.channel);
+      setYoutubeStatus("connected");
+    } catch (error) {
+      setYoutubeError(
+        error instanceof Error
+          ? error.message
+          : "YouTube connection failed."
+      );
+    } finally {
+      setLoadingChannel(false);
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+
     const status = params.get("youtube");
+    const error = params.get("youtube_error");
 
     if (status === "connected") {
       setYoutubeStatus("connected");
-    } else if (status) {
-      setYoutubeStatus("error:" + status);
+    }
+
+    if (error) {
+      setYoutubeStatus("error");
+      setYoutubeError(error);
+    }
+
+    fetchChannel();
+
+    if (status || error) {
+      window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
 
@@ -68,10 +138,28 @@ export default function Dashboard() {
   ];
 
   const stats = [
-    { title: "Total Videos", value: "0", icon: Video },
-    { title: "Shorts Created", value: "0", icon: Film },
-    { title: "Published Videos", value: "0", icon: Upload },
-    { title: "Total Views", value: "0", icon: Eye }
+    {
+      title: "Total Videos",
+      value: channel?.statistics?.totalVideos ?? "—",
+      icon: Video
+    },
+    {
+      title: "Shorts Created",
+      value: "—",
+      icon: Film
+    },
+    {
+      title: "Published Videos",
+      value: channel?.statistics?.totalVideos ?? "—",
+      icon: Upload
+    },
+    {
+      title: "Total Views",
+      value: channel?.statistics?.totalViews
+        ? Number(channel.statistics.totalViews).toLocaleString("en-IN")
+        : "—",
+      icon: Eye
+    }
   ];
 
   const pipeline = [
@@ -82,6 +170,11 @@ export default function Dashboard() {
     "Thumbnail Creation",
     "YouTube Publishing"
   ];
+
+  const formatNumber = (value?: string) => {
+    if (!value) return "—";
+    return Number(value).toLocaleString("en-IN");
+  };
 
   return (
     <main className="min-h-screen bg-[#05070d] text-white">
@@ -159,9 +252,18 @@ export default function Dashboard() {
             </p>
 
             <div className="flex items-center gap-2 mt-3">
-              <span className="w-2 h-2 rounded-full bg-yellow-400" />
-              <span className="text-xs text-yellow-400">
-                Backend integration in progress
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  channel ? "bg-green-400" : "bg-yellow-400"
+                }`}
+              />
+
+              <span
+                className={`text-xs ${
+                  channel ? "text-green-400" : "text-yellow-400"
+                }`}
+              >
+                {channel ? "YouTube API Connected" : "Checking backend"}
               </span>
             </div>
           </div>
@@ -259,52 +361,153 @@ export default function Dashboard() {
                 </h3>
 
                 <p className="text-xs text-gray-500 mt-1">
-                  Connect your Google account to access channel information.
+                  Connect and manage your YouTube channel.
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={connectYouTube}
-              disabled={connecting}
-              className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-white text-xs font-bold transition"
-            >
-              <Link2 size={16} />
+            <div className="flex flex-wrap gap-3">
 
-              {connecting
-                ? "CONNECTING..."
-                : "CONNECT YOUTUBE CHANNEL"}
-            </button>
+              <button
+                onClick={() => fetchChannel(true)}
+                disabled={refreshing || loadingChannel}
+                className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 disabled:opacity-50 text-xs font-bold"
+              >
+                <RefreshCw
+                  size={16}
+                  className={refreshing ? "animate-spin" : ""}
+                />
 
+                REFRESH
+              </button>
+
+              <button
+                onClick={connectYouTube}
+                disabled={connecting}
+                className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-white text-xs font-bold transition"
+              >
+                <Link2 size={16} />
+
+                {connecting
+                  ? "CONNECTING..."
+                  : "CONNECT YOUTUBE"}
+              </button>
+
+            </div>
           </div>
 
-          {youtubeStatus === "connected" && (
-            <div className="mt-5 p-4 rounded-xl bg-green-500/10 border border-green-500/20 flex items-center gap-3">
-              <CheckCircle2 className="text-green-400" size={20} />
+          {/* CHANNEL DATA */}
 
-              <div>
-                <p className="text-sm font-bold text-green-400">
-                  YouTube Connected
-                </p>
+          {loadingChannel && (
+            <div className="mt-6 p-5 rounded-xl bg-white/[0.03] border border-white/[0.05] text-center">
+              <RefreshCw
+                className="animate-spin text-blue-400 mx-auto mb-3"
+                size={24}
+              />
 
-                <p className="text-xs text-gray-400 mt-1">
-                  Google authorization completed. Channel details will be displayed after database integration.
-                </p>
-              </div>
+              <p className="text-sm text-gray-400">
+                Loading YouTube channel data...
+              </p>
             </div>
           )}
 
-          {youtubeStatus.startsWith("error:") && (
-            <div className="mt-5 p-4 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center gap-3">
-              <AlertCircle className="text-red-400" size={20} />
+          {channel && (
+            <div className="mt-6 p-5 rounded-xl bg-green-500/[0.05] border border-green-500/20">
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+
+                {channel.thumbnail ? (
+                  <img
+                    src={channel.thumbnail}
+                    alt="YouTube Channel"
+                    className="w-20 h-20 rounded-2xl object-cover border border-white/10"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-2xl bg-blue-500/10 flex items-center justify-center">
+                    <Youtube size={35} className="text-red-400" />
+                  </div>
+                )}
+
+                <div className="flex-1 min-w-0">
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg md:text-xl font-black">
+                      {channel.title}
+                    </h3>
+
+                    <CheckCircle2
+                      size={17}
+                      className="text-green-400"
+                    />
+                  </div>
+
+                  <p className="text-xs text-gray-500 mt-1">
+                    {channel.customUrl || "YouTube Channel"}
+                  </p>
+
+                  <p className="text-[10px] text-gray-600 mt-2 break-all">
+                    Channel ID: {channel.id}
+                  </p>
+
+                  <span className="inline-flex items-center gap-2 mt-3 text-[10px] text-green-400">
+                    <span className="w-2 h-2 bg-green-400 rounded-full" />
+                    YOUTUBE API CONNECTED
+                  </span>
+
+                </div>
+
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 mt-6">
+
+                <div className="rounded-xl bg-black/20 p-4">
+                  <p className="text-[10px] text-gray-500">
+                    SUBSCRIBERS
+                  </p>
+
+                  <h3 className="text-xl md:text-2xl font-black mt-2">
+                    {channel.statistics?.hiddenSubscribers
+                      ? "Hidden"
+                      : formatNumber(channel.statistics?.subscribers)}
+                  </h3>
+                </div>
+
+                <div className="rounded-xl bg-black/20 p-4">
+                  <p className="text-[10px] text-gray-500">
+                    TOTAL VIEWS
+                  </p>
+
+                  <h3 className="text-xl md:text-2xl font-black mt-2">
+                    {formatNumber(channel.statistics?.totalViews)}
+                  </h3>
+                </div>
+
+                <div className="rounded-xl bg-black/20 p-4">
+                  <p className="text-[10px] text-gray-500">
+                    TOTAL VIDEOS
+                  </p>
+
+                  <h3 className="text-xl md:text-2xl font-black mt-2">
+                    {formatNumber(channel.statistics?.totalVideos)}
+                  </h3>
+                </div>
+
+              </div>
+
+            </div>
+          )}
+
+          {!loadingChannel && !channel && (
+            <div className="mt-5 p-4 rounded-xl bg-yellow-500/10 border border-yellow-500/20 flex items-start gap-3">
+              <AlertCircle className="text-yellow-400" size={20} />
 
               <div>
-                <p className="text-sm font-bold text-red-400">
-                  YouTube Connection Failed
+                <p className="text-sm font-bold text-yellow-400">
+                  YouTube Data Unavailable
                 </p>
 
-                <p className="text-xs text-gray-400 mt-1">
-                  {youtubeStatus.replace("error:", "")}
+                <p className="text-xs text-gray-400 mt-1 break-words">
+                  {youtubeError || "Connect your YouTube account to load channel data."}
                 </p>
               </div>
             </div>
@@ -381,6 +584,7 @@ export default function Dashboard() {
         {/* STATS */}
 
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
+
           {stats.map((stat) => {
             const Icon = stat.icon;
 
@@ -407,6 +611,7 @@ export default function Dashboard() {
               </div>
             );
           })}
+
         </div>
 
         {/* CONTENT GRID */}
@@ -451,6 +656,7 @@ export default function Dashboard() {
                 </span>
               </div>
             ))}
+
           </div>
 
           {/* SYSTEM MONITOR */}
@@ -471,6 +677,8 @@ export default function Dashboard() {
             ].map((item) => {
               const Icon = item.icon;
 
+              const isYouTube = item.name === "YouTube API";
+
               return (
                 <div
                   key={item.name}
@@ -481,8 +689,14 @@ export default function Dashboard() {
                     <span className="text-xs">{item.name}</span>
                   </div>
 
-                  <span className="text-[9px] text-yellow-400">
-                    OFFLINE
+                  <span
+                    className={`text-[9px] ${
+                      isYouTube && channel
+                        ? "text-green-400"
+                        : "text-yellow-400"
+                    }`}
+                  >
+                    {isYouTube && channel ? "CONNECTED" : "OFFLINE"}
                   </span>
                 </div>
               );
@@ -491,6 +705,7 @@ export default function Dashboard() {
             <div className="mt-7 p-4 rounded-xl bg-purple-500/[0.06] border border-purple-500/20">
               <div className="flex items-center gap-2 text-purple-400 mb-3">
                 <Sparkles size={17} />
+
                 <span className="text-xs font-bold">
                   AI ASSISTANT
                 </span>
