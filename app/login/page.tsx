@@ -3,7 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { LockKeyhole, Mail, Loader2, Eye, EyeOff } from "lucide-react";
+import {
+  LockKeyhole,
+  Mail,
+  Loader2,
+  Eye,
+  EyeOff,
+  KeyRound
+} from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,19 +19,22 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setSuccess("");
 
     try {
       const supabase = createClient();
 
       const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
-        password,
+        password
       });
 
       if (error) {
@@ -39,6 +49,43 @@ export default function LoginPage() {
       setError("Login failed. Please try again.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleForgotPassword() {
+    setError("");
+    setSuccess("");
+
+    if (!email.trim()) {
+      setError("Please enter your registered email address first.");
+      return;
+    }
+
+    setResetLoading(true);
+
+    try {
+      const supabase = createClient();
+
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim(),
+        {
+          redirectTo: `${window.location.origin}/auth/reset-password`
+        }
+      );
+
+      if (error) {
+        setError(error.message);
+        return;
+      }
+
+      setSuccess(
+        "If this email is registered, a password reset link will be sent."
+      );
+
+    } catch {
+      setError("Unable to send reset email. Please try again.");
+    } finally {
+      setResetLoading(false);
     }
   }
 
@@ -83,9 +130,20 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm text-gray-300">
-              Password
-            </label>
+            <div className="mb-2 flex items-center justify-between">
+              <label className="block text-sm text-gray-300">
+                Password
+              </label>
+
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                disabled={resetLoading}
+                className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-50"
+              >
+                {resetLoading ? "Sending..." : "Forgot Password?"}
+              </button>
+            </div>
 
             <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#080d1b] px-4">
               <LockKeyhole size={18} className="text-blue-400" />
@@ -117,6 +175,12 @@ export default function LoginPage() {
             </div>
           )}
 
+          {success && (
+            <div className="rounded-xl border border-green-500/20 bg-green-500/10 p-3 text-sm text-green-300">
+              {success}
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
@@ -134,9 +198,10 @@ export default function LoginPage() {
 
         </form>
 
-        <p className="mt-6 text-center text-xs text-gray-500">
+        <div className="mt-6 flex items-center justify-center gap-2 text-xs text-gray-500">
+          <KeyRound size={14} />
           Protected Access • LIGHT X TECH AUTOPILOT
-        </p>
+        </div>
 
       </div>
     </main>
