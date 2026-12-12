@@ -57,15 +57,23 @@ export async function GET(request: NextRequest) {
       client_id: clientId,
       redirect_uri: redirectUri,
       response_type: "code",
+
       scope: [
         "openid",
         "email",
         "profile",
-        "https://www.googleapis.com/auth/youtube.readonly"
+
+        // Read channel information
+        "https://www.googleapis.com/auth/youtube.readonly",
+
+        // Upload videos to YouTube
+        "https://www.googleapis.com/auth/youtube.upload"
       ].join(" "),
+
       access_type: "offline",
       prompt: "consent",
       state,
+
       code_challenge: codeChallenge,
       code_challenge_method: "S256"
     });
