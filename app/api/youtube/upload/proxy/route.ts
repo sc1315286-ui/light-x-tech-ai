@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { createDecipheriv, createCipheriv, randomBytes } from "crypto";
+import {
+  createDecipheriv,
+  createCipheriv,
+  randomBytes
+} from "crypto";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +14,10 @@ const MAX_FILE_SIZE = 4 * 1024 * 1024;
 
 function decryptToken(value: string, key: Buffer) {
   const [iv, tag, encrypted] = value.split(":");
+
+  if (!iv || !tag || !encrypted) {
+    throw new Error("Invalid encrypted token");
+  }
 
   const decipher = createDecipheriv(
     "aes-256-gcm",
@@ -27,7 +35,12 @@ function decryptToken(value: string, key: Buffer) {
 
 function encryptToken(token: string, key: Buffer) {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
+
+  const cipher = createCipheriv(
+    "aes-256-gcm",
+    key,
+    iv
+  );
 
   const encrypted = Buffer.concat([
     cipher.update(token, "utf8"),
@@ -43,7 +56,10 @@ function encryptToken(token: string, key: Buffer) {
 
 function fail(message: string, status = 400) {
   return NextResponse.json(
-    { success: false, error: message },
+    {
+      success: false,
+      error: message
+    },
     { status }
   );
 }
@@ -71,6 +87,7 @@ export async function POST(request: NextRequest) {
 
     const key = Buffer.from(keyHex, "hex");
 
+    // Authenticate owner
     const supabase = await createClient();
 
     const {
@@ -86,10 +103,13 @@ export async function POST(request: NextRequest) {
       return fail("Unauthorized", 401);
     }
 
+    // Read upload form
     const form = await request.formData();
 
     const file = form.get("file");
     const uploadUrl = form.get("uploadUrl");
+    const title = form.get("title");
+    const description = form.get("description");
 
     if (!(file instanceof File)) {
       return fail("Video file missing");
@@ -99,7 +119,21 @@ export async function POST(request: NextRequest) {
       return fail("Upload session missing");
     }
 
-    // Validate Google upload session URL
+    if (
+      typeof title !== "string" ||
+      !title.trim() ||
+      title.trim().length > 100
+    ) {
+      return fail("Invalid video title");
+    }
+
+    if (
+      typeof description !== "string" ||
+      description.length > 5000
+    ) {
+      return fail("Invalid description");
+    }
+
     let parsedUrl: URL;
 
     try {
@@ -125,6 +159,7 @@ export async function POST(request: NextRequest) {
       return fail("Invalid video format");
     }
 
+    // Supabase admin client
     const admin = createSupabaseClient(
       supabaseUrl,
       serviceKey,
@@ -136,6 +171,7 @@ export async function POST(request: NextRequest) {
       }
     );
 
+    // Get YouTube connection
     const { data: connection, error: dbError } = await admin
       .from("youtube_connections")
       .select("*")
@@ -158,6 +194,7 @@ export async function POST(request: NextRequest) {
       return fail("YouTube upload permission missing", 403);
     }
 
+    // Decrypt access token
     let accessToken = decryptToken(
       connection.access_token_encrypted,
       key
@@ -167,6 +204,7 @@ export async function POST(request: NextRequest) {
       connection.token_expires_at
     ).getTime();
 
+    // Refresh token if required
     if (!expiresAt || expiresAt <= Date.now() + 60000) {
       if (!connection.refresh_token_encrypted) {
         return fail("YouTube reconnection required", 401);
@@ -205,7 +243,10 @@ export async function POST(request: NextRequest) {
       const { error: updateError } = await admin
         .from("youtube_connections")
         .update({
-          access_token_encrypted: encryptToken(accessToken, key),
+          access_token_encrypted: encryptToken(
+            accessToken,
+            key
+          ),
           token_expires_at: new Date(
             Date.now() + (refreshed.expires_in ?? 3600) * 1000
           ).toISOString()
@@ -217,18 +258,22 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Upload video to YouTube
     const videoBytes = await file.arrayBuffer();
 
-    const googleResponse = await fetch(parsedUrl.toString(), {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": file.type,
-        "Content-Length": String(file.size)
-      },
-      body: videoBytes,
-      cache: "no-store"
-    });
+    const googleResponse = await fetch(
+      parsedUrl.toString(),
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": file.type,
+          "Content-Length": String(file.size)
+        },
+        body: videoBytes,
+        cache: "no-store"
+      }
+    );
 
     const responseText = await googleResponse.text();
 
@@ -257,13 +302,56 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!result.id) {
+      return fail("YouTube Video ID missing", 502);
+    }
+
+    // Save successful upload to Supabase History
+    const videoUrl =
+      `https://www.youtube.com/watch?v=${result.id}`;
+
+    const { error: historyError } = await admin
+      .from("youtube_uploads")
+      .insert({
+        youtube_video_id: result.id,
+        channel_id: connection.channel_id,
+        title: title.trim(),
+        description,
+        privacy_status: "private",
+        upload_status: "uploaded",
+        video_url: videoUrl,
+        uploaded_at: new Date().toISOString()
+      });
+
+    if (historyError) {
+      console.error(
+        "Upload history save failed:",
+        historyError
+      );
+
+      // YouTube upload succeeded even if history saving failed.
+      return NextResponse.json(
+        {
+          success: true,
+          videoId: result.id,
+          videoUrl,
+          historySaved: false,
+          warning: "Video uploaded, but history could not be saved."
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store"
+          }
+        }
+      );
+    }
+
     return NextResponse.json(
       {
         success: true,
         videoId: result.id,
-        videoUrl: result.id
-          ? `https://www.youtube.com/watch?v=${result.id}`
-          : null
+        videoUrl,
+        historySaved: true
       },
       {
         headers: {
