@@ -38,13 +38,22 @@ export default function UploadPage() {
       return;
     }
 
+    const videoTags = tags
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+
+    if (videoTags.length > 30) {
+      setMessage("Maximum 30 tags allowed.");
+      return;
+    }
+
     setUploading(true);
     setProgress(0);
     setVideoUrl("");
     setMessage("Upload session बनाया जा रहा है...");
 
     try {
-      // STEP 1: Create YouTube upload session
       const sessionResponse = await fetch(
         "/api/youtube/upload/session",
         {
@@ -55,10 +64,7 @@ export default function UploadPage() {
           body: JSON.stringify({
             title: title.trim(),
             description,
-            tags: tags
-              .split(",")
-              .map((tag) => tag.trim())
-              .filter(Boolean),
+            tags: videoTags,
             fileSize: file.size,
             mimeType: file.type || "video/mp4"
           })
@@ -82,18 +88,27 @@ export default function UploadPage() {
         throw new Error("Invalid upload session");
       }
 
-      // STEP 2: Send file to our own backend proxy
-      setMessage("Backend के माध्यम से YouTube पर upload हो रही है...");
+      setMessage("YouTube पर वीडियो upload हो रही है...");
 
       const formData = new FormData();
 
       formData.append("file", file);
       formData.append("uploadUrl", sessionData.uploadUrl);
 
+      // Metadata for Upload History
+      formData.append("title", title.trim());
+      formData.append("description", description);
+      formData.append("tags", JSON.stringify(videoTags));
+      formData.append("privacyStatus", "private");
+
       const result = await new Promise<any>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
 
-        xhr.open("POST", "/api/youtube/upload/proxy", true);
+        xhr.open(
+          "POST",
+          "/api/youtube/upload/proxy",
+          true
+        );
 
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable) {
@@ -113,7 +128,11 @@ export default function UploadPage() {
             return;
           }
 
-          if (xhr.status >= 200 && xhr.status < 300 && data.success) {
+          if (
+            xhr.status >= 200 &&
+            xhr.status < 300 &&
+            data.success
+          ) {
             resolve(data);
           } else {
             reject(
@@ -135,13 +154,20 @@ export default function UploadPage() {
         xhr.send(formData);
       });
 
+      if (!result.videoId) {
+        throw new Error("YouTube Video ID missing");
+      }
+
       setProgress(100);
+
       setVideoUrl(
         result.videoUrl ||
         `https://www.youtube.com/watch?v=${result.videoId}`
       );
 
-      setMessage("वीडियो सफलतापूर्वक YouTube पर upload हो गई!");
+      setMessage(
+        "वीडियो सफलतापूर्वक YouTube पर upload हो गई और History सेव हो गई!"
+      );
 
     } catch (error) {
       setMessage(
