@@ -10,10 +10,12 @@ type CookieToSet = {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Public routes: never redirect these
   if (
+    pathname === "/login" ||
     pathname.startsWith("/api/") ||
     pathname.startsWith("/_next/") ||
-    pathname === "/favicon.ico"
+    pathname.startsWith("/auth/")
   ) {
     return NextResponse.next();
   }
@@ -24,6 +26,7 @@ export async function middleware(request: NextRequest) {
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const ownerEmail = process.env.OWNER_EMAIL?.trim().toLowerCase();
 
+  // Missing configuration: redirect protected pages to login
   if (!supabaseUrl || !supabaseKey || !ownerEmail) {
     return NextResponse.redirect(
       new URL("/login?error=config", request.url)
@@ -49,28 +52,22 @@ export async function middleware(request: NextRequest) {
           cookiesToSet.forEach(({ name, value, options }) => {
             response.cookies.set(name, value, options);
           });
-        },
-      },
+        }
+      }
     }
   );
 
   const {
-    data: { user },
+    data: { user }
   } = await supabase.auth.getUser();
 
   const isOwner =
     user?.email?.trim().toLowerCase() === ownerEmail;
 
-  if (pathname === "/login") {
-    if (isOwner) {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
-
-    return response;
-  }
-
   if (!isOwner) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(
+      new URL("/login", request.url)
+    );
   }
 
   return response;
@@ -78,6 +75,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"
+  ]
 };
