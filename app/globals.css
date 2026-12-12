@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+/* =================================
+   LIGHT X TECH - GLOBAL DESIGN
+================================= */
+
+:root {
+  --background: #05070d;
+  --foreground: #ffffff;
+  --primary: #3985ff;
+  --secondary: #9b5cff;
+  --card: #0c111d;
+  --border: rgba(255,255,255,0.07);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Background */
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    radial-gradient(
+      circle at 15% 10%,
+      rgba(25,100,255,0.12),
+      transparent 35%
+    ),
+    radial-gradient(
+      circle at 90% 80%,
+      rgba(130,40,255,0.10),
+      transparent 35%
+    );
+}
+
+/* Selection */
+
+::selection {
+  background: #3985ff;
+  color: white;
+}
+
+/* Scrollbar */
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #05070d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #263b65;
+  border-radius: 20px;
+}
+
+/* Buttons */
+
+button {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Inputs */
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  outline: none;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: #3985ff !important;
+}
+
+/* Cards */
+
+.glass-card {
+  background: rgba(12,17,29,0.85);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(20px);
+  border-radius: 18px;
+}
+
+/* Neon Text */
+
+.neon-text {
+  color: #65a5ff;
+  text-shadow: 0 0 20px rgba(57,133,255,0.5);
+}
+
+/* Animations */
+
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(57,133,255,0.15);
+  }
+
+  50% {
+    box-shadow: 0 0 35px rgba(57,133,255,0.4);
+  }
+}
+
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-glow {
+  animation: pulse-glow 3s infinite;
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+/* Layout */
+
+.dashboard-container {
+  width: 100%;
+  max-width: 1800px;
+  margin: auto;
+}
+
+/* Mobile */
+
+@media (max-width: 768px) {
+  body {
+    font-size: 14px;
+  }
+
+  .dashboard-container {
+    padding: 0;
+  }
+}
