@@ -29,17 +29,22 @@ export default function UploadPage() {
     }
 
     if (!title.trim()) {
-      setMessage("वीडियो का title लिखें।");
+      setMessage("वीडियो का Title लिखें।");
+      return;
+    }
+
+    if (file.size > 4 * 1024 * 1024) {
+      setMessage("Testing के लिए वीडियो 4 MB से छोटी होनी चाहिए।");
       return;
     }
 
     setUploading(true);
     setProgress(0);
-    setMessage("Upload session बनाया जा रहा है...");
     setVideoUrl("");
+    setMessage("Upload session बनाया जा रहा है...");
 
     try {
-      // Create secure upload session
+      // STEP 1: Create YouTube upload session
       const sessionResponse = await fetch(
         "/api/youtube/upload/session",
         {
@@ -68,26 +73,27 @@ export default function UploadPage() {
         );
       }
 
-      const uploadUrl = sessionData.uploadUrl;
-
       if (
-        typeof uploadUrl !== "string" ||
-        !uploadUrl.startsWith("https://www.googleapis.com/")
+        typeof sessionData.uploadUrl !== "string" ||
+        !sessionData.uploadUrl.startsWith(
+          "https://www.googleapis.com/"
+        )
       ) {
         throw new Error("Invalid upload session");
       }
 
-      setMessage("YouTube पर वीडियो upload हो रही है...");
+      // STEP 2: Send file to our own backend proxy
+      setMessage("Backend के माध्यम से YouTube पर upload हो रही है...");
 
-      // Upload video directly to YouTube
+      const formData = new FormData();
+
+      formData.append("file", file);
+      formData.append("uploadUrl", sessionData.uploadUrl);
+
       const result = await new Promise<any>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
 
-        xhr.open("PUT", uploadUrl, true);
-        xhr.setRequestHeader(
-          "Content-Type",
-          file.type || "video/mp4"
-        );
+        xhr.open("POST", "/api/youtube/upload/proxy", true);
 
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable) {
@@ -98,45 +104,44 @@ export default function UploadPage() {
         };
 
         xhr.onload = () => {
-          if (xhr.status === 200 || xhr.status === 201) {
-            try {
-              resolve(JSON.parse(xhr.responseText));
-            } catch {
-              reject(new Error("Invalid YouTube response"));
-            }
+          let data: any;
+
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            reject(new Error("Invalid server response"));
+            return;
+          }
+
+          if (xhr.status >= 200 && xhr.status < 300 && data.success) {
+            resolve(data);
           } else {
             reject(
               new Error(
-                `YouTube upload failed (${xhr.status}). Please try again.`
+                data.error || `Upload failed (${xhr.status})`
               )
             );
           }
         };
 
         xhr.onerror = () => {
-          reject(
-            new Error(
-              "Network or CORS error. Upload could not be completed."
-            )
-          );
+          reject(new Error("Network error while contacting upload server"));
         };
 
         xhr.onabort = () => {
           reject(new Error("Upload cancelled"));
         };
 
-        xhr.send(file);
+        xhr.send(formData);
       });
-
-      if (!result.id) {
-        throw new Error("YouTube did not return a video ID");
-      }
 
       setProgress(100);
       setVideoUrl(
-        `https://www.youtube.com/watch?v=${result.id}`
+        result.videoUrl ||
+        `https://www.youtube.com/watch?v=${result.videoId}`
       );
-      setMessage("वीडियो सफलतापूर्वक upload हो गई!");
+
+      setMessage("वीडियो सफलतापूर्वक YouTube पर upload हो गई!");
 
     } catch (error) {
       setMessage(
@@ -155,7 +160,7 @@ export default function UploadPage() {
 
         <a
           href="/"
-          className="inline-flex items-center gap-2 text-gray-400 hover:text-white mb-8"
+          className="inline-flex items-center gap-2 text-gray-400 mb-8"
         >
           <ArrowLeft size={18} />
           Dashboard
@@ -193,7 +198,7 @@ export default function UploadPage() {
               type="button"
               onClick={() => fileRef.current?.click()}
               disabled={uploading}
-              className="w-full border-2 border-dashed border-purple-500/40 rounded-xl p-8 flex flex-col items-center gap-3 hover:bg-purple-500/5"
+              className="w-full border-2 border-dashed border-purple-500/40 rounded-xl p-8 flex flex-col items-center gap-3"
             >
               <Upload size={32} className="text-purple-400" />
 
@@ -202,7 +207,7 @@ export default function UploadPage() {
               </span>
 
               <span className="text-xs text-gray-500">
-                Video files only
+                Maximum 4 MB for this test
               </span>
             </button>
 
@@ -238,7 +243,7 @@ export default function UploadPage() {
               maxLength={100}
               disabled={uploading}
               placeholder="Enter video title"
-              className="w-full bg-[#080d18] border border-white/10 rounded-xl p-3 outline-none focus:border-purple-500"
+              className="w-full bg-[#080d18] border border-white/10 rounded-xl p-3 outline-none"
             />
           </div>
 
@@ -254,7 +259,7 @@ export default function UploadPage() {
               disabled={uploading}
               rows={5}
               placeholder="Write video description..."
-              className="w-full bg-[#080d18] border border-white/10 rounded-xl p-3 outline-none focus:border-purple-500 resize-y"
+              className="w-full bg-[#080d18] border border-white/10 rounded-xl p-3 outline-none resize-y"
             />
           </div>
 
@@ -268,12 +273,8 @@ export default function UploadPage() {
               onChange={(e) => setTags(e.target.value)}
               disabled={uploading}
               placeholder="technology, AI, tutorials"
-              className="w-full bg-[#080d18] border border-white/10 rounded-xl p-3 outline-none focus:border-purple-500"
+              className="w-full bg-[#080d18] border border-white/10 rounded-xl p-3 outline-none"
             />
-
-            <p className="text-xs text-gray-500 mt-1">
-              Tags को comma से अलग करें।
-            </p>
           </div>
 
           <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/20 p-3 text-sm text-yellow-300">
@@ -299,7 +300,7 @@ export default function UploadPage() {
           )}
 
           {message && (
-            <div className="flex gap-2 items-start text-sm text-gray-300 break-words">
+            <div className="flex gap-2 items-start text-sm break-words">
               {videoUrl ? (
                 <CheckCircle className="text-green-400 shrink-0" />
               ) : uploading ? (
@@ -326,7 +327,7 @@ export default function UploadPage() {
           <button
             onClick={startUpload}
             disabled={uploading || !file || !title.trim()}
-            className="w-full rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed py-4 font-bold flex items-center justify-center gap-2"
+            className="w-full rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 py-4 font-bold flex items-center justify-center gap-2"
           >
             {uploading ? (
               <>
