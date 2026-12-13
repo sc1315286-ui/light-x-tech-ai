@@ -8,19 +8,23 @@ const MODEL = "gemini-3.8-flash";
 
 export async function POST(request: NextRequest) {
   try {
-    // 1. Check environment variables
+    // 1. Environment variables
     const apiKey = process.env.GEMINI_API_KEY;
     const ownerEmail = process.env.OWNER_EMAIL;
 
     if (!apiKey || !ownerEmail) {
       return NextResponse.json(
-        { success: false, error: "AI configuration missing." },
+        {
+          success: false,
+          error: "AI configuration missing.",
+        },
         { status: 500 }
       );
     }
 
-    // 2. Verify logged-in user
+    // 2. Authentication
     const supabase = await createClient();
+
     const {
       data: { user },
       error: authError,
@@ -28,68 +32,90 @@ export async function POST(request: NextRequest) {
 
     if (authError || !user) {
       return NextResponse.json(
-        { success: false, error: "Please login first." },
+        {
+          success: false,
+          error: "Please login first.",
+        },
         { status: 401 }
       );
     }
 
-    if (user.email?.toLowerCase() !== ownerEmail.toLowerCase()) {
+    if (
+      user.email?.toLowerCase() !==
+      ownerEmail.toLowerCase()
+    ) {
       return NextResponse.json(
-        { success: false, error: "Access denied." },
+        {
+          success: false,
+          error: "Access denied.",
+        },
         { status: 403 }
       );
     }
 
-    // 3. Read request
+    // 3. Request data
     const body = await request.json();
 
     const topic =
-      typeof body.topic === "string" ? body.topic.trim() : "";
+      typeof body.topic === "string"
+        ? body.topic.trim()
+        : "";
 
     const format =
       body.format === "short" ? "short" : "long";
 
     const language =
-      body.language === "Hindi" ? "Hindi" : "Hinglish";
+      typeof body.language === "string"
+        ? body.language
+        : "Hindi + Hinglish";
 
     if (!topic || topic.length > 300) {
       return NextResponse.json(
-        { success: false, error: "Enter a valid topic (max 300 characters)." },
+        {
+          success: false,
+          error: "Enter a valid topic (max 300 characters).",
+        },
         { status: 400 }
       );
     }
 
-    // 4. Create AI instructions
+    // 4. AI prompt
     const prompt = `
-You are the professional AI scriptwriter of LIGHT X TECH,
-an Indian technology and educational YouTube channel.
+You are the professional AI scriptwriter of LIGHT X TECH.
 
-Create an original, accurate and engaging YouTube video script.
+Create an original and engaging YouTube video script.
 
 VIDEO TOPIC: ${topic}
-VIDEO FORMAT: ${format === "short" ? "YouTube Short (45-60 seconds)" : "Long YouTube Video (5-8 minutes)"}
+
+VIDEO FORMAT:
+${
+  format === "short"
+    ? "YouTube Short, approximately 45-60 seconds."
+    : "Long YouTube video, approximately 5-8 minutes."
+}
+
 LANGUAGE: ${language}
 
 Channel subjects:
 - Technology
-- AI tools and news
+- Artificial Intelligence
 - Cybersecurity awareness
 - Ethical hacking education
-- Android tips and tricks
+- Android tips
 - Computer tutorials
 - Digital safety
 
 Rules:
-1. Write original content. Never copy another creator.
+1. Write original content.
 2. Use simple Indian Hindi/Hinglish.
-3. Start with a strong but truthful hook.
+3. Start with an engaging and truthful hook.
 4. Keep explanations beginner-friendly.
-5. Do not invent facts, statistics or news.
-6. For cybersecurity topics, focus on education and protection.
+5. Never invent facts or statistics.
+6. Cybersecurity topics must remain educational.
 7. Include a natural call to action.
 8. Make the script suitable for voice-over.
 
-Return ONLY valid JSON in this format:
+Return ONLY valid JSON:
 
 {
   "title": "YouTube title",
@@ -101,7 +127,7 @@ Return ONLY valid JSON in this format:
 }
 `;
 
-    // 5. Call Gemini API
+    // 5. Gemini API
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
       {
@@ -114,7 +140,11 @@ Return ONLY valid JSON in this format:
           contents: [
             {
               role: "user",
-              parts: [{ text: prompt }],
+              parts: [
+                {
+                  text: prompt,
+                },
+              ],
             },
           ],
           generationConfig: {
@@ -135,12 +165,15 @@ Return ONLY valid JSON in this format:
       return NextResponse.json(
         {
           success: false,
-          error: "Gemini could not generate the script. Check API configuration or quota.",
+          error:
+            result?.error?.message ||
+            "Gemini API request failed. Check model access or quota.",
         },
         { status: 502 }
       );
     }
 
+    // 6. Extract AI response
     const generatedText =
       result?.candidates?.[0]?.content?.parts
         ?.map((part: { text?: string }) => part.text || "")
@@ -149,37 +182,67 @@ Return ONLY valid JSON in this format:
 
     if (!generatedText) {
       return NextResponse.json(
-        { success: false, error: "AI returned an empty response." },
+        {
+          success: false,
+          error: "AI returned an empty response.",
+        },
         { status: 502 }
       );
     }
 
+    // 7. Parse JSON
     let scriptData;
 
     try {
       scriptData = JSON.parse(generatedText);
-    } catch {
+    } catch (error) {
+      console.error("JSON parsing error:", error);
+
       return NextResponse.json(
-        { success: false, error: "AI returned invalid JSON. Please retry." },
+        {
+          success: false,
+          error: "AI returned invalid JSON. Please retry.",
+        },
         { status: 502 }
       );
     }
 
-    // 6. Return generated script
+    if (
+      typeof scriptData.script !== "string" ||
+      !scriptData.script.trim()
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Generated script is missing.",
+        },
+        { status: 502 }
+      );
+    }
+
+    // 8. SUCCESS RESPONSE
+    // Both formats are returned for frontend compatibility.
     return NextResponse.json({
       success: true,
       model: MODEL,
       format,
       topic,
+
+      script: scriptData,
+
       data: scriptData,
     });
+
   } catch (error) {
     console.error("Script generation error:", error);
 
     return NextResponse.json(
       {
         success: false,
-        error: "Something went wrong while generating the script.",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Script generation failed.",
       },
       { status: 500 }
     );
