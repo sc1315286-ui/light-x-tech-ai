@@ -4,6 +4,18 @@ import { createClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function isAllowedLicense(license: string) {
+  const value = license.toLowerCase();
+
+  return (
+    value.includes("cc0") ||
+    value.includes("cc by") ||
+    value.includes("cc-by") ||
+    value.includes("creative commons attribution") ||
+    value.includes("public domain")
+  );
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
@@ -27,6 +39,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+
     const prompt =
       typeof body.prompt === "string"
         ? body.prompt.trim()
@@ -43,9 +56,9 @@ export async function POST(request: NextRequest) {
       action: "query",
       format: "json",
       generator: "search",
-      gsrsearch: `filetype:bitmap ${prompt}`,
+      gsrsearch: prompt,
       gsrnamespace: "6",
-      gsrlimit: "15",
+      gsrlimit: "30",
       prop: "imageinfo",
       iiprop: "url|extmetadata",
       iiurlwidth: "1200",
@@ -55,28 +68,25 @@ export async function POST(request: NextRequest) {
       `https://commons.wikimedia.org/w/api.php?${params}`,
       {
         headers: {
-          "User-Agent": "LightXTechAutopilot/1.0",
+          "User-Agent": "LightXTechAutopilot/1.0 (educational project)",
         },
         cache: "no-store",
       }
     );
 
     if (!response.ok) {
-      throw new Error("Wikimedia search failed.");
+      throw new Error(`Wikimedia API error: ${response.status}`);
     }
 
     const data = await response.json();
 
+    if (data.error) {
+      throw new Error(data.error.info || "Wikimedia API error");
+    }
+
     const pages = Object.values(
       data?.query?.pages || {}
     ) as any[];
-
-    const allowedLicenses = [
-      "cc0",
-      "cc by",
-      "cc by-sa",
-      "public domain",
-    ];
 
     const images = pages
       .map((page: any) => {
@@ -89,20 +99,15 @@ export async function POST(request: NextRequest) {
         const license =
           meta.LicenseShortName?.value || "";
 
-        const normalizedLicense = license
-          .toLowerCase()
-          .replace(/-/g, " ")
-          .trim();
-
-        const allowed = allowedLicenses.some(
-          (item) => normalizedLicense.startsWith(item)
-        );
-
-        if (!allowed) return null;
+        if (!isAllowedLicense(license)) {
+          return null;
+        }
 
         const mime = info.mime || "";
 
-        if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) {
+        if (
+          !["image/jpeg", "image/png", "image/webp"].includes(mime)
+        ) {
           return null;
         }
 
@@ -117,11 +122,12 @@ export async function POST(request: NextRequest) {
         };
       })
       .filter(Boolean)
-      .slice(0, 8);
+      .slice(0, 12);
 
     return NextResponse.json({
       success: true,
       count: images.length,
+      searchedResults: pages.length,
       images,
       source: "Wikimedia Commons",
     });
@@ -129,7 +135,12 @@ export async function POST(request: NextRequest) {
     console.error("Scene search error:", error);
 
     return NextResponse.json(
-      { error: "Unable to search scene images." },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to search scene images.",
+      },
       { status: 500 }
     );
   }
