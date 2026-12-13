@@ -19,7 +19,9 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
     if (!user) {
       return NextResponse.json(
@@ -44,33 +46,38 @@ export async function POST(request: NextRequest) {
 
     if (!script || script.length > 20000) {
       return NextResponse.json(
-        { success: false, error: "Valid script required (max 20,000 characters)." },
+        { success: false, error: "Valid script required." },
         { status: 400 }
       );
     }
 
     const prompt = `
-You are a professional video director for LIGHT X TECH,
-an Indian technology education YouTube channel.
+You are a professional cinematic video director for LIGHT X TECH.
 
-Convert the following script into a detailed scene-by-scene video plan.
+Create a detailed scene-by-scene video plan from this script.
 
-FORMAT: ${format === "short" ? "YouTube Short, vertical 9:16" : "Long YouTube video, horizontal 16:9"}
+FORMAT: ${
+      format === "short"
+        ? "YouTube Shorts, vertical 9:16, approximately 50 seconds"
+        : "YouTube Long Video, horizontal 16:9"
+    }
 
 SCRIPT:
 ${script}
 
-Rules:
-1. Keep every scene relevant to the script.
-2. Use realistic technology visuals and cinematic editing.
-3. Include Hindi/Hinglish narration for every scene.
-4. Add readable Hindi/Hinglish subtitle text.
-5. Include visual descriptions suitable for AI video generation.
-6. Avoid fake facts and misleading visuals.
-7. Use safe, educational cybersecurity imagery.
-8. Keep scenes in logical order.
+RULES:
+1. Create 6-10 scenes for a short video.
+2. Create 10-20 scenes for a long video.
+3. Keep every scene relevant to the narration.
+4. Use cinematic, realistic technology visuals.
+5. Include Hindi/Hinglish narration.
+6. Add short readable subtitles.
+7. Give detailed AI visual prompts.
+8. Use safe educational technology imagery.
+9. Keep scenes in logical order.
+10. Return valid JSON only. No markdown.
 
-Return ONLY valid JSON in this format:
+JSON FORMAT:
 
 {
   "videoTitle": "Video title",
@@ -80,15 +87,15 @@ Return ONLY valid JSON in this format:
     {
       "sceneNumber": 1,
       "durationSeconds": 5,
-      "visualPrompt": "Detailed visual description",
-      "narration": "Hindi or Hinglish voice-over",
+      "visualPrompt": "Detailed cinematic visual description",
+      "narration": "Hindi Hinglish narration",
       "subtitle": "Short subtitle",
       "transition": "Fade"
     }
   ],
-  "backgroundMusic": "Suggested music mood",
+  "backgroundMusic": "Music mood",
   "editingStyle": "Editing style",
-  "totalDurationSeconds": 60
+  "totalDurationSeconds": 50
 }
 `;
 
@@ -120,23 +127,35 @@ Return ONLY valid JSON in this format:
     const result = await response.json();
 
     if (!response.ok) {
-      console.error("Gemini error:", result);
+      const apiError =
+        result?.error?.message || "Unknown Gemini API error.";
+
+      console.error("Gemini Video Planner API Error:", {
+        status: response.status,
+        message: apiError,
+      });
 
       return NextResponse.json(
-        { success: false, error: "Video planning failed. Check Gemini quota or API configuration." },
+        {
+          success: false,
+          error: `Gemini API Error (${response.status}): ${apiError}`,
+        },
         { status: 502 }
       );
     }
 
-    const text =
+    const generatedText =
       result?.candidates?.[0]?.content?.parts
         ?.map((part: { text?: string }) => part.text || "")
         .join("")
         .trim();
 
-    if (!text) {
+    if (!generatedText) {
       return NextResponse.json(
-        { success: false, error: "Empty AI response." },
+        {
+          success: false,
+          error: "Gemini returned an empty response. Please try again.",
+        },
         { status: 502 }
       );
     }
@@ -144,17 +163,25 @@ Return ONLY valid JSON in this format:
     let plan;
 
     try {
-      plan = JSON.parse(text);
-    } catch {
+      plan = JSON.parse(generatedText);
+    } catch (error) {
+      console.error("Video plan JSON parsing failed:", error);
+
       return NextResponse.json(
-        { success: false, error: "Invalid video plan returned by AI." },
+        {
+          success: false,
+          error: "AI returned invalid JSON. Please generate scenes again.",
+        },
         { status: 502 }
       );
     }
 
     if (!Array.isArray(plan.scenes) || plan.scenes.length === 0) {
       return NextResponse.json(
-        { success: false, error: "AI returned no scenes." },
+        {
+          success: false,
+          error: "AI returned no video scenes.",
+        },
         { status: 502 }
       );
     }
@@ -166,10 +193,18 @@ Return ONLY valid JSON in this format:
     });
 
   } catch (error) {
-    console.error("Video planning error:", error);
+    console.error("Video Planner Error:", error);
+
+    const message =
+      error instanceof Error ? error.message : "Unknown server error.";
 
     return NextResponse.json(
-      { success: false, error: "Video planner encountered an error." },
+      {
+        success: false,
+        error: message.includes("abort")
+          ? "Gemini request timed out. Please try again."
+          : `Video planner error: ${message}`,
+      },
       { status: 500 }
     );
   }
