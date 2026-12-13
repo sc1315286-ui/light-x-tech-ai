@@ -8,6 +8,8 @@
     "start": "next start"
   },
   "dependencies": {
+    "@remotion/player": "4.0.549",
+    "remotion": "4.0.549",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.57.0",
     "lucide-react": "^0.468.0",
