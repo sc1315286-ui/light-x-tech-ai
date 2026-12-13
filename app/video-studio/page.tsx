@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Player } from "@remotion/player";
+import { renderMediaOnWeb } from "@remotion/web-renderer";
+
 import {
   AbsoluteFill,
   interpolate,
@@ -38,9 +40,10 @@ type VideoProps = {
 
 function VideoComposition({ format }: VideoProps) {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { durationInFrames } = useVideoConfig();
 
   const sceneDuration = durationInFrames / scenes.length;
+
   const sceneIndex = Math.min(
     Math.floor(frame / sceneDuration),
     scenes.length - 1
@@ -77,7 +80,6 @@ function VideoComposition({ format }: VideoProps) {
         overflow: "hidden",
       }}
     >
-      {/* Background glow */}
       <AbsoluteFill
         style={{
           background:
@@ -86,7 +88,6 @@ function VideoComposition({ format }: VideoProps) {
         }}
       />
 
-      {/* Decorative circles */}
       <div
         style={{
           position: "absolute",
@@ -108,7 +109,6 @@ function VideoComposition({ format }: VideoProps) {
         }}
       />
 
-      {/* Main content */}
       <div
         style={{
           position: "relative",
@@ -169,7 +169,6 @@ function VideoComposition({ format }: VideoProps) {
         />
       </div>
 
-      {/* Branding */}
       <div
         style={{
           position: "absolute",
@@ -183,7 +182,6 @@ function VideoComposition({ format }: VideoProps) {
         LIGHT X TECH
       </div>
 
-      {/* Scene counter */}
       <div
         style={{
           position: "absolute",
@@ -202,8 +200,77 @@ function VideoComposition({ format }: VideoProps) {
 export default function VideoStudio() {
   const [format, setFormat] = useState<"short" | "long">("short");
 
+  const [rendering, setRendering] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [message, setMessage] = useState("");
+
   const width = format === "short" ? 1080 : 1920;
   const height = format === "short" ? 1920 : 1080;
+
+  const exportVideo = async () => {
+    if (rendering) return;
+
+    setRendering(true);
+    setProgress(0);
+    setMessage("Preparing video...");
+
+    try {
+      const result = await renderMediaOnWeb({
+        composition: {
+          id: `light-x-tech-${format}`,
+          component: VideoComposition,
+          durationInFrames: 300,
+          fps: 30,
+          width,
+          height,
+        },
+
+        inputProps: {
+          format,
+        },
+
+        videoBitrate: "medium",
+
+        onProgress: ({ progress }) => {
+          setProgress(Math.round(progress * 100));
+          setMessage("Rendering video...");
+        },
+      });
+
+      setMessage("Preparing MP4 download...");
+
+      const blob = await result.getBlob();
+
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = `LIGHT-X-TECH-${format.toUpperCase()}.mp4`;
+
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setProgress(100);
+      setMessage("MP4 exported successfully!");
+
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 60000);
+
+    } catch (error) {
+      console.error("Video rendering error:", error);
+
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Video export failed. Please try again."
+      );
+    } finally {
+      setRendering(false);
+    }
+  };
 
   return (
     <main className="min-h-screen bg-[#050816] text-white p-5">
@@ -226,8 +293,10 @@ export default function VideoStudio() {
           </h2>
 
           <div className="flex gap-3 mb-6">
+
             <button
               onClick={() => setFormat("short")}
+              disabled={rendering}
               className={`flex-1 p-3 rounded-xl font-bold ${
                 format === "short"
                   ? "bg-cyan-500 text-black"
@@ -239,6 +308,7 @@ export default function VideoStudio() {
 
             <button
               onClick={() => setFormat("long")}
+              disabled={rendering}
               className={`flex-1 p-3 rounded-xl font-bold ${
                 format === "long"
                   ? "bg-cyan-500 text-black"
@@ -247,9 +317,11 @@ export default function VideoStudio() {
             >
               LONG 16:9
             </button>
+
           </div>
 
           <div className="flex justify-center">
+
             <div
               style={{
                 width: "100%",
@@ -275,15 +347,47 @@ export default function VideoStudio() {
                 }}
               />
             </div>
+
           </div>
 
           <div className="mt-6 text-center text-gray-400 text-sm">
             Resolution: {width} × {height} | FPS: 30 | Duration: 10 seconds
           </div>
 
+          <button
+            onClick={exportVideo}
+            disabled={rendering}
+            className="w-full mt-6 p-4 rounded-xl font-black text-lg bg-cyan-500 text-black disabled:opacity-50"
+          >
+            {rendering ? "RENDERING..." : "⬇ EXPORT MP4"}
+          </button>
+
+          {rendering && (
+            <div className="mt-5">
+              <div className="flex justify-between text-sm mb-2">
+                <span>Rendering Progress</span>
+                <span>{progress}%</span>
+              </div>
+
+              <div className="w-full h-3 bg-gray-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-cyan-400 transition-all"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {message && (
+            <p className="mt-4 text-center text-sm text-cyan-300 break-words">
+              {message}
+            </p>
+          )}
+
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-4">
+
           <div className="bg-[#101827] rounded-xl p-4">
             <p className="text-cyan-400 font-bold">VIDEO FORMAT</p>
             <p className="mt-2">Shorts + Long Videos</p>
@@ -291,8 +395,9 @@ export default function VideoStudio() {
 
           <div className="bg-[#101827] rounded-xl p-4">
             <p className="text-cyan-400 font-bold">RENDER ENGINE</p>
-            <p className="mt-2">Remotion Player</p>
+            <p className="mt-2">Remotion Web Renderer</p>
           </div>
+
         </div>
 
         <p className="text-gray-500 text-center text-xs mt-8">
@@ -302,4 +407,4 @@ export default function VideoStudio() {
       </div>
     </main>
   );
-          }
+}
