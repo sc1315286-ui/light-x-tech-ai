@@ -4,18 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function isAllowedLicense(license: string) {
-  const value = license.toLowerCase();
-
-  return (
-    value.includes("cc0") ||
-    value.includes("cc by") ||
-    value.includes("cc-by") ||
-    value.includes("creative commons attribution") ||
-    value.includes("public domain")
-  );
-}
-
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
@@ -24,68 +12,102 @@ export async function POST(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (!user) {
+    if (!user || user.email !== process.env.OWNER_EMAIL) {
       return NextResponse.json(
-        { error: "Please login first." },
+        { error: "Unauthorized" },
         { status: 401 }
       );
     }
 
-    if (user.email !== process.env.OWNER_EMAIL) {
-      return NextResponse.json(
-        { error: "Owner access required." },
-        { status: 403 }
-      );
-    }
-
     const body = await request.json();
-
-    const prompt =
-      typeof body.prompt === "string"
-        ? body.prompt.trim()
-        : "";
+    const prompt = String(body.prompt || "").trim();
 
     if (!prompt || prompt.length > 300) {
       return NextResponse.json(
-        { error: "Prompt must be 1–300 characters." },
+        { error: "Invalid search prompt" },
         { status: 400 }
       );
     }
 
-    const params = new URLSearchParams({
+    const searchParams = new URLSearchParams({
       action: "query",
       format: "json",
-      generator: "search",
-      gsrsearch: prompt,
-      gsrnamespace: "6",
-      gsrlimit: "30",
-      prop: "imageinfo",
-      iiprop: "url|extmetadata",
-      iiurlwidth: "1200",
+      list: "search",
+      srsearch: prompt,
+      srnamespace: "6",
+      srlimit: "15",
     });
 
-    const response = await fetch(
-      `https://commons.wikimedia.org/w/api.php?${params}`,
+    const searchResponse = await fetch(
+      `https://commons.wikimedia.org/w/api.php?${searchParams}`,
       {
         headers: {
-          "User-Agent": "LightXTechAutopilot/1.0 (educational project)",
+          "User-Agent": "LIGHTXTECH-Autopilot/1.0 (contact: owner)",
         },
         cache: "no-store",
       }
     );
 
-    if (!response.ok) {
-      throw new Error(`Wikimedia API error: ${response.status}`);
+    const searchData = await searchResponse.json();
+
+    if (!searchResponse.ok || searchData.error) {
+      return NextResponse.json({
+        success: false,
+        stage: "search",
+        error: searchData.error?.info || "Wikimedia search failed",
+        status: searchResponse.status,
+      });
     }
 
-    const data = await response.json();
+    const results = searchData.query?.search || [];
 
-    if (data.error) {
-      throw new Error(data.error.info || "Wikimedia API error");
+    if (!results.length) {
+      return NextResponse.json({
+        success: true,
+        count: 0,
+        stage: "search",
+        message: "Wikimedia returned no matching file pages.",
+        debug: {
+          searchTerm: prompt,
+          totalHits: searchData.query?.searchinfo?.totalhits ?? 0,
+        },
+        images: [],
+      });
+    }
+
+    const titles = results.map((item: any) => item.title);
+
+    const infoParams = new URLSearchParams({
+      action: "query",
+      format: "json",
+      prop: "imageinfo",
+      titles: titles.join("|"),
+      iiprop: "url|extmetadata",
+      iiurlwidth: "1200",
+    });
+
+    const infoResponse = await fetch(
+      `https://commons.wikimedia.org/w/api.php?${infoParams}`,
+      {
+        headers: {
+          "User-Agent": "LIGHTXTECH-Autopilot/1.0 (contact: owner)",
+        },
+        cache: "no-store",
+      }
+    );
+
+    const infoData = await infoResponse.json();
+
+    if (!infoResponse.ok || infoData.error) {
+      return NextResponse.json({
+        success: false,
+        stage: "imageinfo",
+        error: infoData.error?.info || "Image details failed",
+      });
     }
 
     const pages = Object.values(
-      data?.query?.pages || {}
+      infoData.query?.pages || {}
     ) as any[];
 
     const images = pages
@@ -96,50 +118,33 @@ export async function POST(request: NextRequest) {
 
         const meta = info.extmetadata || {};
 
-        const license =
-          meta.LicenseShortName?.value || "";
-
-        if (!isAllowedLicense(license)) {
-          return null;
-        }
-
-        const mime = info.mime || "";
-
-        if (
-          !["image/jpeg", "image/png", "image/webp"].includes(mime)
-        ) {
-          return null;
-        }
-
         return {
           title: page.title,
           imageUrl: info.thumburl || info.url,
           sourceUrl: info.descriptionurl,
           creator: meta.Artist?.value || "Unknown",
-          credit: meta.Credit?.value || "",
-          license,
+          license: meta.LicenseShortName?.value || "Unknown",
           licenseUrl: meta.LicenseUrl?.value || "",
         };
       })
-      .filter(Boolean)
-      .slice(0, 12);
+      .filter(Boolean);
 
     return NextResponse.json({
       success: true,
       count: images.length,
-      searchedResults: pages.length,
+      searchedResults: results.length,
       images,
-      source: "Wikimedia Commons",
     });
   } catch (error) {
-    console.error("Scene search error:", error);
+    console.error("Scene search diagnostic:", error);
 
     return NextResponse.json(
       {
+        success: false,
         error:
           error instanceof Error
             ? error.message
-            : "Unable to search scene images.",
+            : "Unexpected server error",
       },
       { status: 500 }
     );
