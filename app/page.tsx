@@ -30,7 +30,8 @@ import {
   Link2,
   CheckCircle2,
   AlertCircle,
-  RefreshCw
+  RefreshCw,
+  History
 } from "lucide-react";
 
 type ChannelData = {
@@ -133,6 +134,7 @@ export default function Dashboard() {
     { name: "AI Research", icon: Search },
     { name: "Content Planner", icon: CalendarDays },
     { name: "YouTube Manager", icon: Youtube },
+    { name: "Upload History", icon: History },
     { name: "Analytics", icon: ChartNoAxesCombined },
     { name: "Settings", icon: Settings }
   ];
@@ -219,8 +221,14 @@ export default function Dashboard() {
               <button
                 key={item.name}
                 onClick={() => {
-                  setActive(item.name);
                   setMobileMenu(false);
+
+                  if (item.name === "Upload History") {
+                    window.location.href = "/history";
+                    return;
+                  }
+
+                  setActive(item.name);
                 }}
                 className={`w-full flex items-center gap-4 px-4 py-3.5 rounded-xl text-sm transition ${
                   active === item.name
