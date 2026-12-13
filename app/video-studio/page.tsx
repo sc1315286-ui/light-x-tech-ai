@@ -93,9 +93,7 @@ function VideoComposition({
   };
 
   const localFrame = frame - currentStart;
-
-  const currentSceneDuration =
-    sceneFrames[sceneIndex] || 150;
+  const currentSceneDuration = sceneFrames[sceneIndex] || 150;
 
   const opacity = interpolate(
     localFrame,
@@ -117,6 +115,7 @@ function VideoComposition({
     [0, currentSceneDuration],
     [0.94, 1.06],
     {
+      extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
     }
   );
@@ -280,6 +279,8 @@ export default function VideoStudio() {
 
   const [voiceUrl, setVoiceUrl] = useState("");
 
+  const [voiceDuration, setVoiceDuration] = useState(0);
+
   const [loading, setLoading] = useState(false);
 
   const [rendering, setRendering] = useState(false);
@@ -306,22 +307,88 @@ export default function VideoStudio() {
   }, [voiceUrl]);
 
   /* =====================================
-     CALCULATE VIDEO DURATION
+     SYNCHRONIZE SCENES WITH AUDIO
+  ===================================== */
+
+  const synchronizedScenes = useMemo(() => {
+    if (!plan?.scenes?.length) {
+      return [];
+    }
+
+    if (!voiceDuration || voiceDuration <= 0) {
+      return plan.scenes;
+    }
+
+    const fps = 30;
+
+    const totalFrames = Math.ceil(voiceDuration * fps);
+
+    const originalTotal = plan.scenes.reduce(
+      (total, scene) =>
+        total + Math.max(0.1, Number(scene.durationSeconds) || 0.1),
+      0
+    );
+
+    if (originalTotal <= 0 || totalFrames < plan.scenes.length) {
+      return plan.scenes;
+    }
+
+    const frameQuotas = plan.scenes.map((scene) => {
+      const duration = Math.max(
+        0.1,
+        Number(scene.durationSeconds) || 0.1
+      );
+
+      return (duration / originalTotal) * totalFrames;
+    });
+
+    const allocatedFrames = frameQuotas.map((quota) =>
+      Math.floor(quota)
+    );
+
+    let remainingFrames =
+      totalFrames -
+      allocatedFrames.reduce((sum, value) => sum + value, 0);
+
+    const indexes = frameQuotas
+      .map((quota, index) => ({
+        index,
+        remainder: quota - Math.floor(quota),
+      }))
+      .sort((a, b) => b.remainder - a.remainder);
+
+    for (let i = 0; i < remainingFrames; i++) {
+      allocatedFrames[indexes[i % indexes.length].index]++;
+    }
+
+    return plan.scenes.map((scene, index) => ({
+      ...scene,
+      durationSeconds: allocatedFrames[index] / fps,
+    }));
+  }, [plan, voiceDuration]);
+
+  /* =====================================
+     VIDEO DURATION
   ===================================== */
 
   const durationInFrames = useMemo(() => {
+    if (voiceDuration > 0) {
+      return Math.max(1, Math.ceil(voiceDuration * 30));
+    }
+
     if (!plan?.scenes?.length) {
       return 300;
     }
 
-    const totalSeconds = plan.scenes.reduce(
-      (total, scene) =>
-        total + Math.max(1, Number(scene.durationSeconds) || 1),
-      0
+    return Math.max(
+      1,
+      synchronizedScenes.reduce(
+        (total, scene) =>
+          total + Math.round(scene.durationSeconds * 30),
+        0
+      )
     );
-
-    return Math.max(30, Math.ceil(totalSeconds * 30));
-  }, [plan]);
+  }, [plan, voiceDuration, synchronizedScenes]);
 
   /* =====================================
      STEP 1: GENERATE SCRIPT
@@ -345,6 +412,8 @@ export default function VideoStudio() {
       setVoiceUrl("");
     }
 
+    setVoiceDuration(0);
+
     try {
       const response = await fetch("/api/ai/script", {
         method: "POST",
@@ -367,9 +436,7 @@ export default function VideoStudio() {
       }
 
       if (!data.script?.script) {
-        throw new Error(
-          "AI returned an invalid script."
-        );
+        throw new Error("AI returned an invalid script.");
       }
 
       setScriptData(data.script);
@@ -473,6 +540,13 @@ export default function VideoStudio() {
     setError("");
     setMessage("Generating AI narration...");
 
+    setVoiceDuration(0);
+
+    if (voiceUrl) {
+      URL.revokeObjectURL(voiceUrl);
+      setVoiceUrl("");
+    }
+
     try {
       const response = await fetch("/api/ai/voice", {
         method: "POST",
@@ -492,7 +566,7 @@ export default function VideoStudio() {
           const data = await response.json();
           errorMessage = data.error || errorMessage;
         } catch {
-          // Keep default message.
+          // Default error.
         }
 
         throw new Error(errorMessage);
@@ -504,15 +578,13 @@ export default function VideoStudio() {
         throw new Error("Generated audio is empty.");
       }
 
-      if (voiceUrl) {
-        URL.revokeObjectURL(voiceUrl);
-      }
-
       const url = URL.createObjectURL(audioBlob);
 
       setVoiceUrl(url);
 
-      setMessage("AI narration generated successfully!");
+      setMessage(
+        "AI narration generated. Loading audio duration..."
+      );
 
     } catch (err) {
       setError(
@@ -537,17 +609,29 @@ export default function VideoStudio() {
       return;
     }
 
-    if (!voiceUrl) {
-      setError("Generate AI narration first.");
+    if (!voiceUrl || !voiceDuration) {
+      setError("Wait for audio duration to load first.");
+      return;
+    }
+
+    if (!synchronizedScenes.length) {
+      setError("Synchronized scenes are not ready.");
       return;
     }
 
     setRendering(true);
     setProgress(0);
     setError("");
-    setMessage("Preparing video export...");
+    setMessage("Preparing synchronized video export...");
 
     try {
+      const videoProps: VideoProps = {
+        format,
+        scenes: synchronizedScenes,
+        voiceUrl,
+        videoTitle: plan.videoTitle || "LIGHT X TECH",
+      };
+
       const result = await renderMediaOnWeb({
         composition: {
           id: `light-x-tech-${format}`,
@@ -562,20 +646,10 @@ export default function VideoStudio() {
 
           height,
 
-          defaultProps: {
-            format,
-            scenes: plan.scenes,
-            voiceUrl,
-            videoTitle: plan.videoTitle || "LIGHT X TECH",
-          },
+          defaultProps: videoProps,
         },
 
-        inputProps: {
-          format,
-          scenes: plan.scenes,
-          voiceUrl,
-          videoTitle: plan.videoTitle || "LIGHT X TECH",
-        },
+        inputProps: videoProps,
 
         videoBitrate: "medium",
 
@@ -584,11 +658,8 @@ export default function VideoStudio() {
         muted: false,
 
         onProgress: ({ progress }) => {
-          setProgress(
-            Math.round(progress * 100)
-          );
-
-          setMessage("Rendering video and narration...");
+          setProgress(Math.round(progress * 100));
+          setMessage("Rendering synchronized video and narration...");
         },
       });
 
@@ -617,7 +688,7 @@ export default function VideoStudio() {
 
       setProgress(100);
 
-      setMessage("MP4 exported successfully!");
+      setMessage("Synchronized MP4 exported successfully!");
 
       setTimeout(() => {
         URL.revokeObjectURL(url);
@@ -649,7 +720,6 @@ export default function VideoStudio() {
         {/* HEADER */}
 
         <header className="mb-8">
-
           <h1 className="text-3xl font-black text-cyan-400">
             LIGHT X TECH
           </h1>
@@ -657,7 +727,6 @@ export default function VideoStudio() {
           <p className="text-gray-400 mt-2">
             CINEMATIC AI VIDEO STUDIO
           </p>
-
         </header>
 
         {/* VIDEO SETTINGS */}
@@ -757,7 +826,6 @@ export default function VideoStudio() {
           </button>
 
           {scriptData && (
-
             <div className="mt-5">
 
               <h3 className="font-bold text-lg">
@@ -785,7 +853,6 @@ export default function VideoStudio() {
               )}
 
             </div>
-
           )}
 
         </section>
@@ -807,7 +874,6 @@ export default function VideoStudio() {
           </button>
 
           {plan && (
-
             <div className="mt-5">
 
               <h3 className="font-bold text-lg">
@@ -819,15 +885,14 @@ export default function VideoStudio() {
               </p>
 
               <p className="text-gray-400">
-                Scenes: {plan.scenes.length}
+                Scenes: {synchronizedScenes.length}
               </p>
 
               <p className="text-gray-400">
                 Duration: {durationInFrames / 30} seconds
               </p>
 
-              {plan.scenes.map((scene, index) => (
-
+              {synchronizedScenes.map((scene, index) => (
                 <div
                   key={index}
                   className="mt-4 p-4 bg-[#080d1c] rounded-xl"
@@ -838,7 +903,7 @@ export default function VideoStudio() {
                   </h4>
 
                   <p className="text-sm text-gray-400 mt-2">
-                    Duration: {scene.durationSeconds}s
+                    Duration: {scene.durationSeconds.toFixed(2)}s
                   </p>
 
                   <p className="mt-3">
@@ -854,11 +919,9 @@ export default function VideoStudio() {
                   </p>
 
                 </div>
-
               ))}
 
             </div>
-
           )}
 
         </section>
@@ -880,7 +943,6 @@ export default function VideoStudio() {
           </button>
 
           {voiceUrl && (
-
             <div className="mt-5">
 
               <p className="text-green-400 font-bold mb-3">
@@ -888,13 +950,42 @@ export default function VideoStudio() {
               </p>
 
               <audio
+                key={voiceUrl}
                 src={voiceUrl}
                 controls
+                preload="metadata"
+                onLoadedMetadata={(event) => {
+                  const duration = event.currentTarget.duration;
+
+                  if (
+                    Number.isFinite(duration) &&
+                    duration > 0
+                  ) {
+                    setVoiceDuration(duration);
+                    setMessage(
+                      "Audio loaded. Video timing synchronized!"
+                    );
+                  }
+                }}
+                onError={() => {
+                  setError(
+                    "Audio metadata could not be loaded. Please check the audio format."
+                  );
+                }}
                 className="w-full"
               />
 
-            </div>
+              {voiceDuration > 0 ? (
+                <p className="text-cyan-300 text-sm mt-3">
+                  Audio Duration: {voiceDuration.toFixed(2)} seconds
+                </p>
+              ) : (
+                <p className="text-yellow-300 text-sm mt-3">
+                  Loading audio duration...
+                </p>
+              )}
 
+            </div>
           )}
 
         </section>
@@ -917,11 +1008,11 @@ export default function VideoStudio() {
             >
 
               <Player
-                key={`${format}-${plan?.scenes.length || 0}-${voiceUrl}`}
+                key={`${format}-${plan?.scenes.length || 0}-${voiceUrl}-${voiceDuration}`}
                 component={VideoComposition}
                 inputProps={{
                   format,
-                  scenes: plan?.scenes || [],
+                  scenes: synchronizedScenes,
                   voiceUrl,
                   videoTitle:
                     plan?.videoTitle || "LIGHT X TECH",
@@ -946,7 +1037,7 @@ export default function VideoStudio() {
           <div className="mt-5 text-center text-gray-400 text-sm">
             Resolution: {width} × {height}
             {" | "}FPS: 30
-            {" | "}Duration: {durationInFrames / 30}s
+            {" | "}Duration: {(durationInFrames / 30).toFixed(2)}s
           </div>
 
           <button
@@ -955,17 +1046,17 @@ export default function VideoStudio() {
               rendering ||
               loading ||
               !plan ||
-              !voiceUrl
+              !voiceUrl ||
+              !voiceDuration
             }
             className="w-full mt-6 p-4 rounded-xl font-black text-lg bg-cyan-500 text-black disabled:opacity-50"
           >
             {rendering
               ? "RENDERING VIDEO..."
-              : "⬇ EXPORT AI VIDEO MP4"}
+              : "⬇ EXPORT SYNCHRONIZED AI VIDEO MP4"}
           </button>
 
           {rendering && (
-
             <div className="mt-5">
 
               <div className="flex justify-between text-sm mb-2">
@@ -985,7 +1076,6 @@ export default function VideoStudio() {
               </div>
 
             </div>
-
           )}
 
         </section>
@@ -993,19 +1083,15 @@ export default function VideoStudio() {
         {/* STATUS */}
 
         {message && (
-
           <div className="mt-5 p-4 rounded-xl bg-green-950 text-green-300 text-center break-words">
             {message}
           </div>
-
         )}
 
         {error && (
-
           <div className="mt-5 p-4 rounded-xl bg-red-950 text-red-300 text-center break-words">
             {error}
           </div>
-
         )}
 
         {/* FOOTER */}
