@@ -7,6 +7,8 @@ import {
   useCallback,
 } from "react";
 
+import type { CSSProperties } from "react";
+
 import { Player } from "@remotion/player";
 import { renderMediaOnWeb } from "@remotion/web-renderer";
 import { Audio } from "@remotion/media";
@@ -19,9 +21,9 @@ import {
   useVideoConfig,
 } from "remotion";
 
-/* =========================================
+/* =====================================
    TYPES
-========================================= */
+===================================== */
 
 type VideoFormat = "short" | "long";
 
@@ -76,9 +78,9 @@ type VideoProps = {
   videoTitle: string;
 };
 
-/* =========================================
+/* =====================================
    VIDEO COMPOSITION
-========================================= */
+===================================== */
 
 function VideoComposition({
   format,
@@ -271,9 +273,9 @@ function VideoComposition({
   );
 }
 
-/* =========================================
+/* =====================================
    MAIN PAGE
-========================================= */
+===================================== */
 
 export default function VideoStudioPage() {
   const [topic, setTopic] = useState("");
@@ -331,13 +333,15 @@ export default function VideoStudioPage() {
     }
 
     const fps = 30;
+
     const totalFrames = Math.max(
       1,
       Math.round(voiceDuration * fps)
     );
 
     const originalTotal = plan.scenes.reduce(
-      (sum, scene) => sum + Math.max(0.1, scene.durationSeconds),
+      (sum, scene) =>
+        sum + Math.max(0.1, scene.durationSeconds),
       0
     );
 
@@ -369,14 +373,18 @@ export default function VideoStudioPage() {
 
   const durationInFrames = useMemo(() => {
     if (voiceDuration > 0) {
-      return Math.max(1, Math.round(voiceDuration * 30));
+      return Math.max(
+        1,
+        Math.round(voiceDuration * 30)
+      );
     }
 
     return Math.max(
       1,
       Math.round(
         synchronizedScenes.reduce(
-          (sum, scene) => sum + scene.durationSeconds,
+          (sum, scene) =>
+            sum + scene.durationSeconds,
           0
         ) * 30
       )
@@ -429,11 +437,14 @@ export default function VideoStudioPage() {
     setMessage("Generating AI script...");
 
     try {
-      const data = await postJSON("/api/ai/script", {
-        topic,
-        language,
-        format,
-      });
+      const data = await postJSON(
+        "/api/ai/script",
+        {
+          topic,
+          language,
+          format,
+        }
+      );
 
       const result = data.data || data;
 
@@ -473,17 +484,22 @@ export default function VideoStudioPage() {
     setMessage("Creating video scenes...");
 
     try {
-      const data = await postJSON("/api/ai/video-plan", {
-        topic,
-        script: scriptData.script,
-        format,
-        language,
-      });
+      const data = await postJSON(
+        "/api/ai/video-plan",
+        {
+          topic,
+          script: scriptData.script,
+          format,
+          language,
+        }
+      );
 
       const result = data.data || data;
 
       if (!Array.isArray(result.scenes)) {
-        throw new Error("Invalid video plan received.");
+        throw new Error(
+          "Invalid video plan received."
+        );
       }
 
       setPlan(result);
@@ -519,21 +535,25 @@ export default function VideoStudioPage() {
     setMessage("Generating AI voice...");
 
     try {
-      const response = await fetch("/api/ai/voice", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          script: scriptData.script,
-          voice,
-          language,
-        }),
-      });
+      const response = await fetch(
+        "/api/ai/voice",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          credentials: "include",
+          body: JSON.stringify({
+            script: scriptData.script,
+            voice,
+            language,
+          }),
+        }
+      );
 
       if (!response.ok) {
         const data = await response.json();
+
         throw new Error(
           data.error || "Voice generation failed."
         );
@@ -548,7 +568,10 @@ export default function VideoStudioPage() {
       const url = URL.createObjectURL(blob);
 
       setVoiceUrl((oldUrl) => {
-        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        if (oldUrl) {
+          URL.revokeObjectURL(oldUrl);
+        }
+
         return url;
       });
 
@@ -591,7 +614,9 @@ export default function VideoStudioPage() {
     try {
       const data = await postJSON(
         "/api/ai/scene-search",
-        { prompt: prompt.slice(0, 300) }
+        {
+          prompt: prompt.slice(0, 300),
+        }
       );
 
       setImageResults((old) => ({
@@ -602,7 +627,8 @@ export default function VideoStudioPage() {
       if (!data.images?.length) {
         setImageErrors((old) => ({
           ...old,
-          [index]: "No suitable images found. Try another scene prompt.",
+          [index]:
+            "No suitable images found. Try another scene prompt.",
         }));
       }
     } catch (err) {
@@ -619,7 +645,7 @@ export default function VideoStudioPage() {
   }
 
   /* =====================================
-     SELECT SCENE IMAGE
+     SELECT IMAGE
   ===================================== */
 
   function selectSceneImage(
@@ -674,7 +700,10 @@ export default function VideoStudioPage() {
     if (!attributionText) return;
 
     try {
-      await navigator.clipboard.writeText(attributionText);
+      await navigator.clipboard.writeText(
+        attributionText
+      );
+
       setMessage("Image credits copied.");
     } catch {
       setError("Could not copy image credits.");
@@ -682,7 +711,7 @@ export default function VideoStudioPage() {
   }
 
   /* =====================================
-     EXPORT MP4
+     EXPORT MP4 - REMOTION 4
   ===================================== */
 
   async function exportVideo() {
@@ -706,54 +735,68 @@ export default function VideoStudioPage() {
         format,
         scenes: synchronizedScenes,
         voiceUrl,
-        videoTitle: plan.videoTitle || scriptData?.title || topic,
+        videoTitle:
+          plan.videoTitle ||
+          scriptData?.title ||
+          topic,
       };
 
       const result = await renderMediaOnWeb({
-        composition: VideoComposition,
-        durationInFrames,
-        fps: 30,
-        width,
-        height,
-        inputProps: props,
-        videoBitrate: "medium",
-        audioBitrate: "medium",
-        muted: false,
-        onProgress: (value: any) => {
-          const percentage =
-            typeof value === "number"
-              ? value
-              : Number(value?.progress || 0);
+        composition: {
+          id: "light-x-tech-video",
 
+          component: VideoComposition,
+
+          durationInFrames,
+
+          fps: 30,
+
+          width,
+
+          height,
+
+          defaultProps: {
+            format: "short",
+            scenes: [],
+            voiceUrl: "",
+            videoTitle: "LIGHT X TECH",
+          },
+        },
+
+        inputProps: props,
+
+        videoBitrate: "medium",
+
+        audioBitrate: "medium",
+
+        muted: false,
+
+        onProgress: ({ progress }) => {
           setProgress(
             Math.min(
               100,
-              Math.round(
-                percentage <= 1
-                  ? percentage * 100
-                  : percentage
-              )
+              Math.round(progress * 100)
             )
           );
         },
       });
 
-      const blob =
-        result instanceof Blob
-          ? result
-          : (result as any)?.blob;
+      const blob = await result.getBlob();
 
-      if (!(blob instanceof Blob)) {
+      if (!blob || blob.size === 0) {
         throw new Error(
-          "Video renderer did not return an MP4 file."
+          "Rendered video is empty."
         );
       }
 
-      const downloadUrl = URL.createObjectURL(blob);
+      const downloadUrl =
+        URL.createObjectURL(blob);
 
-      const anchor = document.createElement("a");
+      const anchor =
+        document.createElement("a");
 
       anchor.href = downloadUrl;
+
       anchor.download = `${
         (plan.videoTitle || "LIGHT-X-TECH")
           .replace(/[^a-z0-9]/gi, "-")
@@ -761,13 +804,20 @@ export default function VideoStudioPage() {
       }.mp4`;
 
       document.body.appendChild(anchor);
+
       anchor.click();
+
       anchor.remove();
 
-      URL.revokeObjectURL(downloadUrl);
+      setTimeout(() => {
+        URL.revokeObjectURL(downloadUrl);
+      }, 1000);
 
       setProgress(100);
-      setMessage("MP4 export completed.");
+
+      setMessage(
+        "MP4 export completed successfully."
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -780,10 +830,10 @@ export default function VideoStudioPage() {
   }
 
   /* =====================================
-     UI
+     STYLES
   ===================================== */
 
-  const panel: React.CSSProperties = {
+  const panel: CSSProperties = {
     background: "rgba(14,20,42,0.92)",
     border: "1px solid rgba(80,140,255,0.2)",
     borderRadius: 18,
@@ -791,7 +841,7 @@ export default function VideoStudioPage() {
     marginBottom: 20,
   };
 
-  const input: React.CSSProperties = {
+  const input: CSSProperties = {
     width: "100%",
     padding: 13,
     borderRadius: 10,
@@ -802,21 +852,26 @@ export default function VideoStudioPage() {
     marginTop: 8,
   };
 
-  const button: React.CSSProperties = {
+  const button: CSSProperties = {
     padding: "12px 18px",
     borderRadius: 10,
     border: "1px solid #237bff",
-    background: "linear-gradient(135deg,#1769ff,#783cff)",
+    background:
+      "linear-gradient(135deg,#1769ff,#783cff)",
     color: "white",
     fontWeight: 800,
     cursor: "pointer",
   };
 
-  const secondaryButton: React.CSSProperties = {
+  const secondaryButton: CSSProperties = {
     ...button,
     background: "#111c38",
     border: "1px solid #34578c",
   };
+
+  /* =====================================
+     RENDER UI
+  ===================================== */
 
   return (
     <main
@@ -883,7 +938,9 @@ export default function VideoStudioPage() {
           <input
             style={input}
             value={topic}
-            onChange={(e) => setTopic(e.target.value)}
+            onChange={(e) =>
+              setTopic(e.target.value)
+            }
             placeholder="Enter your video topic..."
           />
 
@@ -903,11 +960,18 @@ export default function VideoStudioPage() {
                 style={input}
                 value={format}
                 onChange={(e) =>
-                  setFormat(e.target.value as VideoFormat)
+                  setFormat(
+                    e.target.value as VideoFormat
+                  )
                 }
               >
-                <option value="short">Shorts 9:16</option>
-                <option value="long">Long Video 16:9</option>
+                <option value="short">
+                  Shorts 9:16
+                </option>
+
+                <option value="long">
+                  Long Video 16:9
+                </option>
               </select>
             </div>
 
@@ -961,7 +1025,9 @@ export default function VideoStudioPage() {
             onClick={generateScript}
             disabled={loading}
           >
-            {loading ? "Generating..." : "Generate AI Script"}
+            {loading
+              ? "Generating..."
+              : "Generate AI Script"}
           </button>
 
           {scriptData && (
@@ -1047,11 +1113,13 @@ export default function VideoStudioPage() {
                   </p>
 
                   <p style={{ color: "#a5b6d4" }}>
-                    <b>Visual:</b> {scene.visualPrompt}
+                    <b>Visual:</b>{" "}
+                    {scene.visualPrompt}
                   </p>
 
                   <p style={{ color: "#a5b6d4" }}>
-                    <b>Narration:</b> {scene.narration}
+                    <b>Narration:</b>{" "}
+                    {scene.narration}
                   </p>
 
                   {scene.imageUrl && (
@@ -1067,7 +1135,8 @@ export default function VideoStudioPage() {
                       />
 
                       <p style={{ color: "#8da7d2" }}>
-                        {scene.imageCreator} • {scene.imageLicense}
+                        {scene.imageCreator} •{" "}
+                        {scene.imageLicense}
                       </p>
                     </div>
                   )}
@@ -1152,7 +1221,10 @@ export default function VideoStudioPage() {
                                 fontSize: 12,
                               }}
                               onClick={() =>
-                                selectSceneImage(index, image)
+                                selectSceneImage(
+                                  index,
+                                  image
+                                )
                               }
                             >
                               Use Image
@@ -1204,52 +1276,59 @@ export default function VideoStudioPage() {
 
         {/* VIDEO PREVIEW */}
 
-        {plan && voiceUrl && synchronizedScenes.length > 0 && (
-          <section style={panel}>
-            <h2>📺 Video Preview</h2>
+        {plan &&
+          voiceUrl &&
+          synchronizedScenes.length > 0 && (
+            <section style={panel}>
+              <h2>📺 Video Preview</h2>
 
-            <div
-              style={{
-                maxWidth: format === "short" ? 360 : 720,
-                margin: "20px auto",
-                borderRadius: 15,
-                overflow: "hidden",
-                border: "2px solid #3159a0",
-                boxShadow: "0 0 35px rgba(40,110,255,0.2)",
-              }}
-            >
-              <Player
-                key={`${format}-${voiceUrl}-${voiceDuration}-${synchronizedScenes.map((s) => s.imageUrl || "").join("|")}`}
-                component={VideoComposition}
-                inputProps={{
-                  format,
-                  scenes: synchronizedScenes,
-                  voiceUrl,
-                  videoTitle:
-                    plan.videoTitle || topic,
-                }}
-                durationInFrames={durationInFrames}
-                compositionWidth={width}
-                compositionHeight={height}
-                fps={30}
+              <div
                 style={{
-                  width: "100%",
-                  aspectRatio: `${width}/${height}`,
+                  maxWidth:
+                    format === "short" ? 360 : 720,
+                  margin: "20px auto",
+                  borderRadius: 15,
+                  overflow: "hidden",
+                  border: "2px solid #3159a0",
+                  boxShadow:
+                    "0 0 35px rgba(40,110,255,0.2)",
                 }}
-                controls
-                autoPlay={false}
-              />
-            </div>
+              >
+                <Player
+                  key={`${format}-${voiceUrl}-${voiceDuration}-${synchronizedScenes
+                    .map((s) => s.imageUrl || "")
+                    .join("|")}`}
+                  component={VideoComposition}
+                  inputProps={{
+                    format,
+                    scenes: synchronizedScenes,
+                    voiceUrl,
+                    videoTitle:
+                      plan.videoTitle || topic,
+                  }}
+                  durationInFrames={durationInFrames}
+                  compositionWidth={width}
+                  compositionHeight={height}
+                  fps={30}
+                  style={{
+                    width: "100%",
+                    aspectRatio: `${width}/${height}`,
+                  }}
+                  controls
+                  autoPlay={false}
+                />
+              </div>
 
-            <p style={{ color: "#91a5ce" }}>
-              Resolution: {width} × {height} • 30 FPS
-            </p>
+              <p style={{ color: "#91a5ce" }}>
+                Resolution: {width} × {height} • 30 FPS
+              </p>
 
-            <p style={{ color: "#91a5ce" }}>
-              Duration: {(durationInFrames / 30).toFixed(2)} seconds
-            </p>
-          </section>
-        )}
+              <p style={{ color: "#91a5ce" }}>
+                Duration:{" "}
+                {(durationInFrames / 30).toFixed(2)} seconds
+              </p>
+            </section>
+          )}
 
         {/* ATTRIBUTION */}
 
@@ -1258,9 +1337,10 @@ export default function VideoStudioPage() {
             <h2>📚 Image Credits & Licenses</h2>
 
             <p style={{ color: "#a5b6d4" }}>
-              Selected Wikimedia images may require attribution.
-              Review each license and include the required credits
-              in your published video description.
+              Selected Wikimedia images may require
+              attribution. Review each license and include
+              required credits in your published video
+              description.
             </p>
 
             <button
@@ -1302,7 +1382,9 @@ export default function VideoStudioPage() {
               opacity: rendering ? 0.6 : 1,
             }}
             onClick={exportVideo}
-            disabled={rendering || !plan || !voiceUrl}
+            disabled={
+              rendering || !plan || !voiceUrl
+            }
           >
             {rendering
               ? `Rendering ${progress}%`
