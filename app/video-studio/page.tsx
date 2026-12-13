@@ -50,7 +50,6 @@ function VideoComposition({ format }: VideoProps) {
   );
 
   const scene = scenes[sceneIndex];
-
   const localFrame = frame - sceneIndex * sceneDuration;
 
   const opacity = interpolate(
@@ -199,7 +198,6 @@ function VideoComposition({ format }: VideoProps) {
 
 export default function VideoStudio() {
   const [format, setFormat] = useState<"short" | "long">("short");
-
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState("");
@@ -223,6 +221,11 @@ export default function VideoStudio() {
           fps: 30,
           width,
           height,
+
+          // FIX: Required default props
+          defaultProps: {
+            format,
+          },
         },
 
         inputProps: {
@@ -240,7 +243,6 @@ export default function VideoStudio() {
       setMessage("Preparing MP4 download...");
 
       const blob = await result.getBlob();
-
       const url = URL.createObjectURL(blob);
 
       const link = document.createElement("a");
@@ -321,7 +323,6 @@ export default function VideoStudio() {
           </div>
 
           <div className="flex justify-center">
-
             <div
               style={{
                 width: "100%",
@@ -347,7 +348,6 @@ export default function VideoStudio() {
                 }}
               />
             </div>
-
           </div>
 
           <div className="mt-6 text-center text-gray-400 text-sm">
@@ -364,6 +364,7 @@ export default function VideoStudio() {
 
           {rendering && (
             <div className="mt-5">
+
               <div className="flex justify-between text-sm mb-2">
                 <span>Rendering Progress</span>
                 <span>{progress}%</span>
@@ -375,6 +376,7 @@ export default function VideoStudio() {
                   style={{ width: `${progress}%` }}
                 />
               </div>
+
             </div>
           )}
 
