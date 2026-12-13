@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
 import { Player } from "@remotion/player";
 import { renderMediaOnWeb } from "@remotion/web-renderer";
+import { Audio } from "@remotion/media";
 
 import {
   AbsoluteFill,
@@ -11,58 +13,112 @@ import {
   useVideoConfig,
 } from "remotion";
 
-const scenes = [
-  {
-    title: "WELCOME TO",
-    highlight: "LIGHT X TECH",
-    subtitle: "Technology की दुनिया में आपका स्वागत है।",
-  },
-  {
-    title: "EXPLORE THE FUTURE",
-    highlight: "ARTIFICIAL INTELLIGENCE",
-    subtitle: "AI बदल रहा है हमारी Technology की दुनिया।",
-  },
-  {
-    title: "LEARN • EXPLORE • CREATE",
-    highlight: "TECHNOLOGY",
-    subtitle: "नई तकनीक सीखिए और आगे बढ़िए।",
-  },
-  {
-    title: "STAY CURIOUS",
-    highlight: "STAY AHEAD",
-    subtitle: "ऐसी ही जानकारी के लिए जुड़े रहिए।",
-  },
-];
+/* =====================================
+   TYPES
+===================================== */
 
-type VideoProps = {
-  format: "short" | "long";
+type VideoFormat = "short" | "long";
+
+type Scene = {
+  sceneNumber: number;
+  durationSeconds: number;
+  visualPrompt: string;
+  narration: string;
+  subtitle: string;
+  transition?: string;
 };
 
-function VideoComposition({ format }: VideoProps) {
+type ScriptData = {
+  title: string;
+  description: string;
+  tags: string[];
+  script: string;
+  hook?: string;
+  estimatedDuration?: number;
+};
+
+type VideoPlan = {
+  videoTitle: string;
+  format: string;
+  aspectRatio: string;
+  scenes: Scene[];
+  backgroundMusic?: string;
+  editingStyle?: string;
+  totalDurationSeconds?: number;
+};
+
+/* =====================================
+   VIDEO COMPOSITION
+===================================== */
+
+type VideoProps = {
+  format: VideoFormat;
+  scenes: Scene[];
+  voiceUrl: string;
+  videoTitle: string;
+};
+
+function VideoComposition({
+  format,
+  scenes,
+  voiceUrl,
+  videoTitle,
+}: VideoProps) {
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
+  const { fps } = useVideoConfig();
 
-  const sceneDuration = durationInFrames / scenes.length;
-
-  const sceneIndex = Math.min(
-    Math.floor(frame / sceneDuration),
-    scenes.length - 1
+  const sceneFrames = scenes.map((scene) =>
+    Math.max(1, Math.round(scene.durationSeconds * fps))
   );
 
-  const scene = scenes[sceneIndex];
-  const localFrame = frame - sceneIndex * sceneDuration;
+  let currentStart = 0;
+  let sceneIndex = 0;
+
+  for (let i = 0; i < sceneFrames.length; i++) {
+    if (frame < currentStart + sceneFrames[i]) {
+      sceneIndex = i;
+      break;
+    }
+
+    currentStart += sceneFrames[i];
+    sceneIndex = Math.min(i + 1, scenes.length - 1);
+  }
+
+  const scene = scenes[sceneIndex] || {
+    sceneNumber: 1,
+    durationSeconds: 5,
+    visualPrompt: "",
+    narration: "",
+    subtitle: videoTitle,
+  };
+
+  const localFrame = frame - currentStart;
+
+  const currentSceneDuration =
+    sceneFrames[sceneIndex] || 150;
 
   const opacity = interpolate(
     localFrame,
-    [0, 15, sceneDuration - 15, sceneDuration],
+    [
+      0,
+      Math.min(15, currentSceneDuration / 3),
+      Math.max(16, currentSceneDuration - 15),
+      currentSceneDuration,
+    ],
     [0, 1, 1, 0],
-    { extrapolateRight: "clamp" }
+    {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    }
   );
 
   const scale = interpolate(
     localFrame,
-    [0, sceneDuration],
-    [0.9, 1.08]
+    [0, currentSceneDuration],
+    [0.94, 1.06],
+    {
+      extrapolateRight: "clamp",
+    }
   );
 
   const pulse = 1 + Math.sin(frame / 12) * 0.025;
@@ -79,6 +135,8 @@ function VideoComposition({ format }: VideoProps) {
         overflow: "hidden",
       }}
     >
+      {voiceUrl ? <Audio src={voiceUrl} /> : null}
+
       <AbsoluteFill
         style={{
           background:
@@ -121,20 +179,20 @@ function VideoComposition({ format }: VideoProps) {
         <div
           style={{
             color: "#00d9ff",
-            fontSize: format === "short" ? 24 : 34,
+            fontSize: format === "short" ? 23 : 34,
             fontWeight: 800,
-            letterSpacing: 5,
+            letterSpacing: 4,
             marginBottom: 25,
           }}
         >
-          {scene.title}
+          {videoTitle || "LIGHT X TECH"}
         </div>
 
         <div
           style={{
-            fontSize: format === "short" ? 52 : 76,
+            fontSize: format === "short" ? 48 : 76,
             fontWeight: 900,
-            lineHeight: 1.15,
+            lineHeight: 1.2,
             background:
               "linear-gradient(90deg,#00e5ff,#8b5cf6,#ffffff)",
             WebkitBackgroundClip: "text",
@@ -142,18 +200,20 @@ function VideoComposition({ format }: VideoProps) {
             overflowWrap: "anywhere",
           }}
         >
-          {scene.highlight}
+          {scene.subtitle || scene.narration}
         </div>
 
         <div
           style={{
             marginTop: 35,
-            fontSize: format === "short" ? 22 : 30,
+            fontSize: format === "short" ? 19 : 28,
             color: "#d1d5db",
             lineHeight: 1.5,
           }}
         >
-          {scene.subtitle}
+          {scene.visualPrompt
+            ? scene.visualPrompt.slice(0, 150)
+            : "Technology • Innovation • Future"}
         </div>
 
         <div
@@ -190,95 +250,406 @@ function VideoComposition({ format }: VideoProps) {
           fontSize: 16,
         }}
       >
-        {String(sceneIndex + 1).padStart(2, "0")} / 04
+        {String(sceneIndex + 1).padStart(2, "0")} /{" "}
+        {String(scenes.length).padStart(2, "0")}
       </div>
     </AbsoluteFill>
   );
 }
 
+/* =====================================
+   MAIN VIDEO STUDIO
+===================================== */
+
 export default function VideoStudio() {
-  const [format, setFormat] = useState<"short" | "long">("short");
+  const [topic, setTopic] = useState("");
+
+  const [format, setFormat] =
+    useState<VideoFormat>("short");
+
+  const [language, setLanguage] =
+    useState("Hindi + Hinglish");
+
+  const [voice, setVoice] = useState("Charon");
+
+  const [scriptData, setScriptData] =
+    useState<ScriptData | null>(null);
+
+  const [plan, setPlan] =
+    useState<VideoPlan | null>(null);
+
+  const [voiceUrl, setVoiceUrl] = useState("");
+
+  const [loading, setLoading] = useState(false);
+
   const [rendering, setRendering] = useState(false);
+
   const [progress, setProgress] = useState(0);
+
   const [message, setMessage] = useState("");
+
+  const [error, setError] = useState("");
 
   const width = format === "short" ? 1080 : 1920;
   const height = format === "short" ? 1920 : 1080;
 
-  const exportVideo = async () => {
+  /* =====================================
+     CLEAN UP AUDIO URL
+  ===================================== */
+
+  useEffect(() => {
+    return () => {
+      if (voiceUrl) {
+        URL.revokeObjectURL(voiceUrl);
+      }
+    };
+  }, [voiceUrl]);
+
+  /* =====================================
+     CALCULATE VIDEO DURATION
+  ===================================== */
+
+  const durationInFrames = useMemo(() => {
+    if (!plan?.scenes?.length) {
+      return 300;
+    }
+
+    const totalSeconds = plan.scenes.reduce(
+      (total, scene) =>
+        total + Math.max(1, Number(scene.durationSeconds) || 1),
+      0
+    );
+
+    return Math.max(30, Math.ceil(totalSeconds * 30));
+  }, [plan]);
+
+  /* =====================================
+     STEP 1: GENERATE SCRIPT
+  ===================================== */
+
+  async function generateScript() {
+    if (!topic.trim()) {
+      setError("Please enter a video topic.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    setMessage("Generating AI script...");
+
+    setScriptData(null);
+    setPlan(null);
+
+    if (voiceUrl) {
+      URL.revokeObjectURL(voiceUrl);
+      setVoiceUrl("");
+    }
+
+    try {
+      const response = await fetch("/api/ai/script", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          topic,
+          format,
+          language,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.error || "Script generation failed."
+        );
+      }
+
+      if (!data.script?.script) {
+        throw new Error(
+          "AI returned an invalid script."
+        );
+      }
+
+      setScriptData(data.script);
+
+      setMessage("AI script generated successfully!");
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Script generation failed."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /* =====================================
+     STEP 2: GENERATE VIDEO PLAN
+  ===================================== */
+
+  async function generateVideoPlan() {
+    if (!scriptData?.script) {
+      setError("Generate a script first.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    setMessage("Generating AI scenes...");
+
+    setPlan(null);
+
+    try {
+      const response = await fetch("/api/ai/video-plan", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          script: scriptData.script,
+          format,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.error || "Video planning failed."
+        );
+      }
+
+      if (
+        !data.plan?.scenes ||
+        !Array.isArray(data.plan.scenes) ||
+        data.plan.scenes.length === 0
+      ) {
+        throw new Error("No scenes returned by AI.");
+      }
+
+      const validScenes = data.plan.scenes.filter(
+        (scene: Scene) =>
+          typeof scene.narration === "string" &&
+          Number(scene.durationSeconds) > 0
+      );
+
+      if (!validScenes.length) {
+        throw new Error("AI returned invalid scenes.");
+      }
+
+      setPlan({
+        ...data.plan,
+        scenes: validScenes,
+      });
+
+      setMessage("AI video plan generated successfully!");
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Video planning failed."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /* =====================================
+     STEP 3: GENERATE AI VOICE
+  ===================================== */
+
+  async function generateVoice() {
+    if (!scriptData?.script) {
+      setError("Generate a script first.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    setMessage("Generating AI narration...");
+
+    try {
+      const response = await fetch("/api/ai/voice", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          script: scriptData.script,
+          voice,
+        }),
+      });
+
+      if (!response.ok) {
+        let errorMessage = "Voice generation failed.";
+
+        try {
+          const data = await response.json();
+          errorMessage = data.error || errorMessage;
+        } catch {
+          // Keep default message.
+        }
+
+        throw new Error(errorMessage);
+      }
+
+      const audioBlob = await response.blob();
+
+      if (!audioBlob.size) {
+        throw new Error("Generated audio is empty.");
+      }
+
+      if (voiceUrl) {
+        URL.revokeObjectURL(voiceUrl);
+      }
+
+      const url = URL.createObjectURL(audioBlob);
+
+      setVoiceUrl(url);
+
+      setMessage("AI narration generated successfully!");
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Voice generation failed."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /* =====================================
+     STEP 4: EXPORT MP4
+  ===================================== */
+
+  async function exportVideo() {
     if (rendering) return;
+
+    if (!plan?.scenes?.length) {
+      setError("Generate video scenes first.");
+      return;
+    }
+
+    if (!voiceUrl) {
+      setError("Generate AI narration first.");
+      return;
+    }
 
     setRendering(true);
     setProgress(0);
-    setMessage("Preparing video...");
+    setError("");
+    setMessage("Preparing video export...");
 
     try {
       const result = await renderMediaOnWeb({
         composition: {
           id: `light-x-tech-${format}`,
+
           component: VideoComposition,
-          durationInFrames: 300,
+
+          durationInFrames,
+
           fps: 30,
+
           width,
+
           height,
 
-          // FIX: Required default props
           defaultProps: {
             format,
+            scenes: plan.scenes,
+            voiceUrl,
+            videoTitle: plan.videoTitle || "LIGHT X TECH",
           },
         },
 
         inputProps: {
           format,
+          scenes: plan.scenes,
+          voiceUrl,
+          videoTitle: plan.videoTitle || "LIGHT X TECH",
         },
 
         videoBitrate: "medium",
 
+        audioBitrate: "medium",
+
+        muted: false,
+
         onProgress: ({ progress }) => {
-          setProgress(Math.round(progress * 100));
-          setMessage("Rendering video...");
+          setProgress(
+            Math.round(progress * 100)
+          );
+
+          setMessage("Rendering video and narration...");
         },
       });
 
       setMessage("Preparing MP4 download...");
 
       const blob = await result.getBlob();
+
+      if (!blob.size) {
+        throw new Error("MP4 file is empty.");
+      }
+
       const url = URL.createObjectURL(blob);
 
       const link = document.createElement("a");
 
       link.href = url;
-      link.download = `LIGHT-X-TECH-${format.toUpperCase()}.mp4`;
+
+      link.download =
+        `LIGHT-X-TECH-${format.toUpperCase()}.mp4`;
 
       document.body.appendChild(link);
+
       link.click();
+
       document.body.removeChild(link);
 
       setProgress(100);
+
       setMessage("MP4 exported successfully!");
 
       setTimeout(() => {
         URL.revokeObjectURL(url);
       }, 60000);
 
-    } catch (error) {
-      console.error("Video rendering error:", error);
+    } catch (err) {
+      console.error("Video rendering error:", err);
 
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : "Video export failed. Please try again."
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Video export failed."
       );
+
     } finally {
       setRendering(false);
     }
-  };
+  }
+
+  /* =====================================
+     UI
+  ===================================== */
 
   return (
     <main className="min-h-screen bg-[#050816] text-white p-5">
+
       <div className="max-w-6xl mx-auto">
 
+        {/* HEADER */}
+
         <header className="mb-8">
+
           <h1 className="text-3xl font-black text-cyan-400">
             LIGHT X TECH
           </h1>
@@ -286,23 +657,38 @@ export default function VideoStudio() {
           <p className="text-gray-400 mt-2">
             CINEMATIC AI VIDEO STUDIO
           </p>
+
         </header>
 
-        <div className="bg-[#101827] border border-cyan-900 rounded-2xl p-5">
+        {/* VIDEO SETTINGS */}
+
+        <section className="bg-[#101827] border border-cyan-900 rounded-2xl p-5 mb-6">
 
           <h2 className="text-xl font-bold mb-5">
-            Video Composition Preview
+            Video Settings
           </h2>
 
-          <div className="flex gap-3 mb-6">
+          <label className="block text-sm text-gray-400 mb-2">
+            Video Topic
+          </label>
+
+          <textarea
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            placeholder="Example: What is Artificial Intelligence?"
+            maxLength={500}
+            className="w-full h-24 p-4 rounded-xl bg-[#080d1c] border border-gray-700 outline-none"
+          />
+
+          <div className="grid grid-cols-2 gap-3 mt-4">
 
             <button
               onClick={() => setFormat("short")}
-              disabled={rendering}
-              className={`flex-1 p-3 rounded-xl font-bold ${
+              disabled={loading || rendering}
+              className={`p-3 rounded-xl font-bold ${
                 format === "short"
                   ? "bg-cyan-500 text-black"
-                  : "bg-gray-800 text-white"
+                  : "bg-gray-800"
               }`}
             >
               SHORTS 9:16
@@ -310,11 +696,11 @@ export default function VideoStudio() {
 
             <button
               onClick={() => setFormat("long")}
-              disabled={rendering}
-              className={`flex-1 p-3 rounded-xl font-bold ${
+              disabled={loading || rendering}
+              className={`p-3 rounded-xl font-bold ${
                 format === "long"
                   ? "bg-cyan-500 text-black"
-                  : "bg-gray-800 text-white"
+                  : "bg-gray-800"
               }`}
             >
               LONG 16:9
@@ -322,24 +708,229 @@ export default function VideoStudio() {
 
           </div>
 
+          <label className="block text-sm text-gray-400 mt-5 mb-2">
+            Language
+          </label>
+
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            className="w-full p-3 rounded-xl bg-[#080d1c] border border-gray-700"
+          >
+            <option>Hindi + Hinglish</option>
+            <option>Hindi</option>
+            <option>English</option>
+          </select>
+
+          <label className="block text-sm text-gray-400 mt-5 mb-2">
+            AI Voice
+          </label>
+
+          <select
+            value={voice}
+            onChange={(e) => setVoice(e.target.value)}
+            className="w-full p-3 rounded-xl bg-[#080d1c] border border-gray-700"
+          >
+            <option value="Charon">Charon</option>
+            <option value="Kore">Kore</option>
+            <option value="Fenrir">Fenrir</option>
+            <option value="Puck">Puck</option>
+            <option value="Aoede">Aoede</option>
+          </select>
+
+        </section>
+
+        {/* AI SCRIPT */}
+
+        <section className="bg-[#101827] border border-gray-800 rounded-2xl p-5 mb-6">
+
+          <h2 className="text-xl font-bold text-cyan-400">
+            01 — AI Script Generator
+          </h2>
+
+          <button
+            onClick={generateScript}
+            disabled={loading || rendering || !topic.trim()}
+            className="w-full mt-5 p-4 rounded-xl bg-cyan-500 text-black font-black disabled:opacity-50"
+          >
+            GENERATE AI SCRIPT
+          </button>
+
+          {scriptData && (
+
+            <div className="mt-5">
+
+              <h3 className="font-bold text-lg">
+                {scriptData.title}
+              </h3>
+
+              <p className="text-gray-400 mt-2">
+                {scriptData.description}
+              </p>
+
+              {scriptData.hook && (
+                <p className="mt-4 text-cyan-300">
+                  Hook: {scriptData.hook}
+                </p>
+              )}
+
+              <div className="mt-4 p-4 bg-[#080d1c] rounded-xl whitespace-pre-wrap leading-7">
+                {scriptData.script}
+              </div>
+
+              {scriptData.tags?.length > 0 && (
+                <p className="mt-4 text-sm text-gray-400">
+                  Tags: {scriptData.tags.join(", ")}
+                </p>
+              )}
+
+            </div>
+
+          )}
+
+        </section>
+
+        {/* VIDEO PLANNER */}
+
+        <section className="bg-[#101827] border border-gray-800 rounded-2xl p-5 mb-6">
+
+          <h2 className="text-xl font-bold text-cyan-400">
+            02 — AI Scene Planner
+          </h2>
+
+          <button
+            onClick={generateVideoPlan}
+            disabled={loading || rendering || !scriptData}
+            className="w-full mt-5 p-4 rounded-xl bg-purple-500 text-white font-black disabled:opacity-50"
+          >
+            GENERATE VIDEO SCENES
+          </button>
+
+          {plan && (
+
+            <div className="mt-5">
+
+              <h3 className="font-bold text-lg">
+                {plan.videoTitle}
+              </h3>
+
+              <p className="text-gray-400 mt-2">
+                Format: {plan.format}
+              </p>
+
+              <p className="text-gray-400">
+                Scenes: {plan.scenes.length}
+              </p>
+
+              <p className="text-gray-400">
+                Duration: {durationInFrames / 30} seconds
+              </p>
+
+              {plan.scenes.map((scene, index) => (
+
+                <div
+                  key={index}
+                  className="mt-4 p-4 bg-[#080d1c] rounded-xl"
+                >
+
+                  <h4 className="font-bold text-cyan-300">
+                    Scene {scene.sceneNumber || index + 1}
+                  </h4>
+
+                  <p className="text-sm text-gray-400 mt-2">
+                    Duration: {scene.durationSeconds}s
+                  </p>
+
+                  <p className="mt-3">
+                    {scene.subtitle}
+                  </p>
+
+                  <p className="mt-3 text-gray-400 text-sm">
+                    {scene.narration}
+                  </p>
+
+                  <p className="mt-3 text-purple-300 text-sm">
+                    Visual: {scene.visualPrompt}
+                  </p>
+
+                </div>
+
+              ))}
+
+            </div>
+
+          )}
+
+        </section>
+
+        {/* AI VOICE */}
+
+        <section className="bg-[#101827] border border-gray-800 rounded-2xl p-5 mb-6">
+
+          <h2 className="text-xl font-bold text-cyan-400">
+            03 — AI Voice Generator
+          </h2>
+
+          <button
+            onClick={generateVoice}
+            disabled={loading || rendering || !scriptData}
+            className="w-full mt-5 p-4 rounded-xl bg-purple-500 text-white font-black disabled:opacity-50"
+          >
+            GENERATE AI NARRATION
+          </button>
+
+          {voiceUrl && (
+
+            <div className="mt-5">
+
+              <p className="text-green-400 font-bold mb-3">
+                Voice Generated Successfully
+              </p>
+
+              <audio
+                src={voiceUrl}
+                controls
+                className="w-full"
+              />
+
+            </div>
+
+          )}
+
+        </section>
+
+        {/* VIDEO PREVIEW */}
+
+        <section className="bg-[#101827] border border-cyan-900 rounded-2xl p-5 mb-6">
+
+          <h2 className="text-xl font-bold mb-5">
+            04 — Video Composition Preview
+          </h2>
+
           <div className="flex justify-center">
+
             <div
               style={{
                 width: "100%",
                 maxWidth: format === "short" ? 340 : 750,
               }}
             >
+
               <Player
-                key={format}
+                key={`${format}-${plan?.scenes.length || 0}-${voiceUrl}`}
                 component={VideoComposition}
-                inputProps={{ format }}
-                durationInFrames={300}
+                inputProps={{
+                  format,
+                  scenes: plan?.scenes || [],
+                  voiceUrl,
+                  videoTitle:
+                    plan?.videoTitle || "LIGHT X TECH",
+                }}
+                durationInFrames={durationInFrames}
                 compositionWidth={width}
                 compositionHeight={height}
                 fps={30}
                 controls
-                autoPlay={false}
-                loop
                 style={{
                   width: "100%",
                   aspectRatio: `${width}/${height}`,
@@ -347,22 +938,34 @@ export default function VideoStudio() {
                   overflow: "hidden",
                 }}
               />
+
             </div>
+
           </div>
 
-          <div className="mt-6 text-center text-gray-400 text-sm">
-            Resolution: {width} × {height} | FPS: 30 | Duration: 10 seconds
+          <div className="mt-5 text-center text-gray-400 text-sm">
+            Resolution: {width} × {height}
+            {" | "}FPS: 30
+            {" | "}Duration: {durationInFrames / 30}s
           </div>
 
           <button
             onClick={exportVideo}
-            disabled={rendering}
+            disabled={
+              rendering ||
+              loading ||
+              !plan ||
+              !voiceUrl
+            }
             className="w-full mt-6 p-4 rounded-xl font-black text-lg bg-cyan-500 text-black disabled:opacity-50"
           >
-            {rendering ? "RENDERING..." : "⬇ EXPORT MP4"}
+            {rendering
+              ? "RENDERING VIDEO..."
+              : "⬇ EXPORT AI VIDEO MP4"}
           </button>
 
           {rendering && (
+
             <div className="mt-5">
 
               <div className="flex justify-between text-sm mb-2">
@@ -371,42 +974,48 @@ export default function VideoStudio() {
               </div>
 
               <div className="w-full h-3 bg-gray-800 rounded-full overflow-hidden">
+
                 <div
                   className="h-full bg-cyan-400 transition-all"
-                  style={{ width: `${progress}%` }}
+                  style={{
+                    width: `${progress}%`,
+                  }}
                 />
+
               </div>
 
             </div>
+
           )}
 
-          {message && (
-            <p className="mt-4 text-center text-sm text-cyan-300 break-words">
-              {message}
-            </p>
-          )}
+        </section>
 
-        </div>
+        {/* STATUS */}
 
-        <div className="mt-6 grid grid-cols-2 gap-4">
+        {message && (
 
-          <div className="bg-[#101827] rounded-xl p-4">
-            <p className="text-cyan-400 font-bold">VIDEO FORMAT</p>
-            <p className="mt-2">Shorts + Long Videos</p>
+          <div className="mt-5 p-4 rounded-xl bg-green-950 text-green-300 text-center break-words">
+            {message}
           </div>
 
-          <div className="bg-[#101827] rounded-xl p-4">
-            <p className="text-cyan-400 font-bold">RENDER ENGINE</p>
-            <p className="mt-2">Remotion Web Renderer</p>
+        )}
+
+        {error && (
+
+          <div className="mt-5 p-4 rounded-xl bg-red-950 text-red-300 text-center break-words">
+            {error}
           </div>
 
-        </div>
+        )}
+
+        {/* FOOTER */}
 
         <p className="text-gray-500 text-center text-xs mt-8">
           LIGHT X TECH AUTOPILOT AI
         </p>
 
       </div>
+
     </main>
   );
 }
