@@ -216,7 +216,7 @@ OUTPUT FORMAT:
             maxOutputTokens: 6000,
           },
         }),
-        signal: AbortSignal.timeout(45000),
+        signal: AbortSignal.timeout(90000),
       }
     );
 
